@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Support &amp; Attributions · 技术支持 — AetherCast</title>
+  <link rel="icon" href="assets/icon.png" type="image/png" />
+  <style>
+    :root { --bg: #050a14; --card: rgba(15, 23, 42, 0.72); --border: rgba(148, 163, 184, 0.16); --text: #f1f5f9; --muted: #94a3b8; --sky: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif; color: var(--text); background: var(--bg); line-height: 1.7; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 32px 20px 64px; }
+    nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 32px; flex-wrap: wrap; gap: 12px; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 14px; margin-left: 16px; }
+    nav a:hover { color: var(--sky); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); margin-left: 0 !important; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px; margin-bottom: 20px; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    h2 { font-size: 18px; margin: 22px 0 8px; color: var(--sky); }
+    p, li { font-size: 14.5px; color: #cbd5e1; }
+    code { background: rgba(148, 163, 184, 0.15); padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="index.html"><img src="assets/icon.png" alt="AetherCast" /><span>AetherCast</span></a>
+      <div>
+        <a href="index.html">Home / 首页</a>
+        <a href="privacy.html">Privacy / 隐私政策</a>
+        <a href="support.html">Support / 支持</a>
+      </div>
+    </nav>
+
+    <div class="card">
+      <h1>技术支持与数据致谢 / Support &amp; Attributions</h1>
+
+      <h2>常见问题 / FAQ</h2>
+      <ul>
+        <li><strong>macOS 提示“无法验证开发者”？</strong><br />由于免费开源版本暂未购买 Apple Developer ID 公证证书，首次打开请在应用上<strong>右键 → 打开</strong>，或在终端执行：<code>xattr -dr com.apple.quarantine /Applications/AetherCast.app</code>。</li>
+        <li><strong>如何查看各模型原始读数与 AI 模式（ECMWF AIFS）？</strong><br />点击顶栏（移动端在「更多」面板）切换为 <strong>Pro</strong> 模式，或直接点击任意小时卡片打开透明审计抽屉。</li>
+        <li><strong>遇到 Bug 或建议？</strong><br />欢迎在项目 GitHub 仓库提交 Issue，并附上应用版本（v2.3.0）、平台（macOS / iOS / Web）及复现步骤。</li>
+      </ul>
+
+      <h2>数据源版权致谢 / Data Source Attributions</h2>
+      <ul>
+        <li><strong>Open-Meteo</strong> (CC-BY 4.0, free non-commercial tier): ECMWF IFS, ECMWF AIFS (AI), NOAA GFS, DWD ICON, JMA GSM/MSM, CMC GEM, ERA5 Archive, Air Quality, Pollen, Geocoding &amp; Elevation.</li>
+        <li><strong>MET Norway</strong> (CC-BY 4.0): Locationforecast 2.0 with conditional 304 caching.</li>
+        <li><strong>RainViewer</strong>: Public precipitation radar tiles (z=0–7 overzoomed).</li>
+        <li><strong>Esri ArcGIS &amp; OpenStreetMap</strong>: Zero-key Dark, Light, Satellite &amp; Street basemaps.</li>
+        <li><strong>NOAA / NWS &amp; Aviation Weather</strong>: Official severe weather alerts &amp; airport METAR observations.</li>
+      </ul>
+
+      <p style="font-size:13px;color:var(--muted);margin-top:20px;">Licensed under the MIT License · © 2026 AetherCast Contributors</p>
+    </div>
+  </div>
+</body>
+</html>

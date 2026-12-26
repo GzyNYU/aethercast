@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherCast — Multi-Source Weather Intelligence</title>
+  <meta name="description" content="Open-source, local-first multi-model weather fusion (6 physical NWP + ECMWF AIFS AI), ERA5 causal backtesting & deterministic trip planning." />
+  <link rel="icon" href="assets/icon.png" type="image/png" />
+  <style>
+    :root {
+      --bg: #050a14;
+      --card: rgba(15, 23, 42, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --sky: #38bdf8;
+      --emerald: #34d399;
+      --pink: #ec4899;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Inter", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(1100px 600px at 78% -10%, rgba(56, 189, 248, 0.20), transparent 60%),
+        radial-gradient(900px 520px at 18% 0%, rgba(168, 85, 247, 0.14), transparent 55%),
+        var(--bg);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+    nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; }
+    .brand img { width: 38px; height: 38px; border-radius: 10px; }
+    .nav-links { display: flex; gap: 18px; font-size: 14px; }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover { color: var(--sky); }
+    .hero { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 40px; align-items: center; margin-top: 56px; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(56, 189, 248, 0.14); color: var(--sky); border: 1px solid rgba(56, 189, 248, 0.3); }
+    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.15; margin: 16px 0 14px; letter-spacing: -0.02em; }
+    .lead { color: var(--muted); font-size: 16px; margin: 0 0 24px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 12px; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff; }
+    .btn-ghost { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .phone { display: flex; justify-content: center; }
+    .phone img { width: 270px; border-radius: 36px; border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 28px 60px -18px rgba(0, 0, 0, 0.75); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 56px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; }
+    .card h3 { margin: 0 0 8px; font-size: 16px; }
+    .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+    .tag-ai { display: inline-block; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; color: #f9a8d4; background: rgba(236, 72, 153, 0.18); border: 1px solid rgba(236, 72, 153, 0.4); vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13.5px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    .win { color: var(--emerald); font-weight: 700; }
+    footer { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: var(--sky); text-decoration: none; }
+    @media (max-width: 780px) { .hero { grid-template-columns: 1fr; text-align: left; } .phone img { width: 240px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="index.html">
+        <img src="assets/icon.png" alt="AetherCast" />
+        <span>AetherCast <small style="color:var(--muted);font-weight:500;">v2.3</small></span>
+      </a>
+      <div class="nav-links">
+        <a href="index.html">Home / 首页</a>
+        <a href="privacy.html">Privacy / 隐私政策</a>
+        <a href="support.html">Support / 支持</a>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <div>
+        <span class="badge">MIT Open-Source · Zero-Key · Local-First</span>
+        <h1>白盒多源气象融合<br />与 AI 大模型同台回测</h1>
+        <p class="lead">
+          AetherCast combines <strong>7 zero-key global weather sources</strong> (6 physical NWP models + <strong>ECMWF AIFS</strong> <span class="tag-ai">AI</span>) inside a native Rust engine with P10–P90 confidence bands, ERA5 causal backtesting, and deterministic trip planning — across macOS, iOS, and Web.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#features">Explore Features / 核心特性</a>
+          <a class="btn btn-ghost" href="privacy.html">Privacy First / 隐私承诺</a>
+        </div>
+      </div>
+      <div class="phone">
+        <img src="assets/ios-cockpit.png" alt="AetherCast iOS Cockpit" />
+      </div>
+    </section>
+
+    <section id="features" class="grid">
+      <div class="card">
+        <h3>7 源白盒融合 · 7-Source Fusion</h3>
+        <p>ECMWF IFS, ECMWF AIFS <span class="tag-ai">AI</span>, NOAA GFS, DWD ICON, JMA, CMC GEM & MET Norway — with Huber M-estimation, MAD outlier rejection & P10–P90 ribbons.</p>
+      </div>
+      <div class="card">
+        <h3>简洁 / Pro 双视角 · Dual Mode</h3>
+        <p>Simple mode translates uncertainty into plain-language guidance. One click into Pro unlocks N<sub>eff</sub>, v1 raw median baselines, 24h harmonics & METAR deltas.</p>
+      </div>
+      <div class="card">
+        <h3>ERA5 因果回测 · Backtest Lab</h3>
+        <p>Walk-forward verification against ERA5 reanalysis truth computing MAE, RMSE, CRPS, Brier & 24-hour diurnal bias heatmaps — persisted locally to SQLite.</p>
+      </div>
+      <div class="card">
+        <h3>出行决策台 · Trip Planner</h3>
+        <p>Ad-hoc global place search across 7 days and 6 activity profiles with 4-factor scoring, attire checklists, divergence alerts & one-tap brief sharing.</p>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:24px;overflow-x:auto;">
+      <h3>实测回测榜（北京 · 5 天 ERA5 真值 / Beijing 5-Day Benchmark）</h3>
+      <table>
+        <thead>
+          <tr><th>Model / Strategy</th><th>MAE (°C)</th><th>CRPS</th><th>Weight</th></tr>
+        </thead>
+        <tbody>
+          <tr class="win"><td>v2 Dynamic Huber + 24h Harmonic Fusion</td><td>0.614</td><td>0.535</td><td>Fusion</td></tr>
+          <tr><td>ECMWF IFS</td><td>0.755</td><td>0.755</td><td>2.11</td></tr>
+          <tr><td>v1 Static Median Baseline</td><td>0.898</td><td>0.760</td><td>Baseline</td></tr>
+          <tr><td>ECMWF AIFS <span class="tag-ai">AI</span></td><td>1.219</td><td>1.219</td><td>1.33</td></tr>
+          <tr><td>NOAA GFS</td><td>1.406</td><td>1.406</td><td>1.11</td></tr>
+          <tr><td>DWD ICON / JMA / CMC GEM</td><td>2.08 – 3.32</td><td>2.08 – 3.32</td><td>0.32 – 0.63</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>© 2026 AetherCast Contributors · MIT License</span>
+      <span><a href="privacy.html">Privacy Policy</a> · <a href="support.html">Support &amp; Attributions</a></span>
+    </footer>
+  </div>
+</body>
+</html>

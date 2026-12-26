@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { isTauri } from './platform';
 import type {
   BacktestReport,
   City,
@@ -15,8 +16,9 @@ import type {
   UnitSystem,
 } from './types';
 
+/** Returns true when running inside a Tauri native shell (desktop or mobile). */
 export function isDesktopRuntime(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return isTauri();
 }
 
 // Track active EventSource so rapid city switches cancel stale SSE connections immediately

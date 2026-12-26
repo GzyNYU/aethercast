@@ -17,10 +17,12 @@ tracing = "0.1"
 parking_lot = "0.12"
 dashmap = "6"
 moka = { version = "0.12", features = ["future"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 futures = "0.3"
 urlencoding = "2"
 dirs = "6"
+
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [dev-dependencies]
 approx = "0.5"

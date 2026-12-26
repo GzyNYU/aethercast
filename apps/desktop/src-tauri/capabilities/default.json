@@ -1,11 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default desktop capabilities for AetherCast Weather Visualizer v2.2",
+  "description": "Default cross-platform capabilities",
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "notification:default",
-    "global-shortcut:default"
+    "notification:default"
   ]
 }

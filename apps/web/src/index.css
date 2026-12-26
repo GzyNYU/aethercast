@@ -101,3 +101,13 @@
 .maplibregl-popup-tip {
   border-top-color: rgba(10, 17, 32, 0.92) !important;
 }
+
+html, body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (pointer: coarse) {
+  input, select, textarea {
+    font-size: 16px;
+  }
+}

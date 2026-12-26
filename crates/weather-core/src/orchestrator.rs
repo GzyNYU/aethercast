@@ -44,6 +44,10 @@ impl WeatherEngine {
                     .join("aethercast")
                     .join("weather_v2.db")
             });
+        Self::new_with_db_path(db_path)
+    }
+
+    pub fn new_with_db_path<P: AsRef<std::path::Path>>(db_path: P) -> Result<Self> {
         Self::with_storage(Storage::open(db_path)?)
     }
 

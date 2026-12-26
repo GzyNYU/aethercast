@@ -3,7 +3,8 @@ import { Languages, Loader2, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { CitySearchModal } from './components/CitySearchModal';
 import { Sidebar } from './components/Sidebar';
 import { SourceAuditDrawer } from './components/SourceAuditDrawer';
-import { isDesktopRuntime } from './lib/transport';
+import { usePullToRefresh } from './lib/gestures';
+import { isMacDesktopShell, isTouchDevice } from './lib/platform';
 import type { UnitSystem } from './lib/types';
 import { cityDisplayName } from './lib/units';
 import { useWeatherStore } from './store/useWeatherStore';
@@ -72,18 +73,22 @@ export const App: React.FC = () => {
   })();
 
   const isLight = theme === 'light';
-  const isDesktop = isDesktopRuntime();
+  const isMacDesktop = isMacDesktopShell();
+  const { pull, refreshing } = usePullToRefresh(
+    refreshActiveCity,
+    isTouchDevice() && activeView !== 'map'
+  );
 
   return (
     <div className={`min-h-screen flex transition-colors duration-700 ${skyClass}`}>
       <Sidebar />
 
-      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-8">
+      <div className="flex-1 min-w-0 flex flex-col pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8">
         {/* Global Top Control Bar (draggable macOS Overlay region on Desktop) */}
         <header
           data-tauri-drag-region
           className={`sticky top-0 z-30 glass-panel border-b px-4 sm:px-6 ${
-            isDesktop ? 'pt-3.5 pb-3' : 'py-3'
+            isMacDesktop ? 'pt-3.5 pb-3' : 'pt-[max(0.75rem,env(safe-area-inset-top))] pb-3'
           } flex flex-wrap items-center justify-between gap-3 ${
             isLight ? 'border-slate-200/80' : 'border-slate-800/70'
           }`}
@@ -136,7 +141,7 @@ export const App: React.FC = () => {
             </button>
 
             <div
-              className={`inline-flex rounded-xl p-0.5 border text-xs ${
+              className={`hidden sm:inline-flex rounded-xl p-0.5 border text-xs ${
                 isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900/70 border-slate-800'
               }`}
             >
@@ -161,7 +166,7 @@ export const App: React.FC = () => {
 
             <button
               onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1 cursor-pointer ${
+              className={`hidden sm:flex px-2.5 py-1.5 rounded-xl text-xs font-medium border items-center gap-1 cursor-pointer ${
                 isLight ? 'bg-white/80 border-slate-300 text-slate-700' : 'bg-slate-900/60 border-slate-700/70 text-slate-200'
               }`}
             >
@@ -171,7 +176,7 @@ export const App: React.FC = () => {
 
             <button
               onClick={toggleTheme}
-              className={`p-2 rounded-xl border cursor-pointer ${
+              className={`hidden sm:flex p-2 rounded-xl border cursor-pointer ${
                 isLight ? 'bg-white/80 border-slate-300 text-amber-500' : 'bg-slate-900/60 border-slate-700/70 text-indigo-300'
               }`}
             >
@@ -179,6 +184,31 @@ export const App: React.FC = () => {
             </button>
           </div>
         </header>
+
+        {(pull > 0 || refreshing) && (
+          <div
+            className="fixed left-1/2 -translate-x-1/2 z-40 pointer-events-none px-3 py-1.5 rounded-full glass-panel border border-sky-400/40 shadow-lg flex items-center gap-1.5 text-xs text-sky-400"
+            style={{ top: `calc(max(0.75rem, env(safe-area-inset-top)) + ${Math.max(44, pull)}px)` }}
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
+              style={!refreshing ? { transform: `rotate(${pull * 3.2}deg)` } : undefined}
+            />
+            <span>
+              {refreshing
+                ? lang === 'zh'
+                  ? '刷新中...'
+                  : 'Refreshing...'
+                : pull >= 72
+                ? lang === 'zh'
+                  ? '松开刷新'
+                  : 'Release to refresh'
+                : lang === 'zh'
+                ? '下拉刷新'
+                : 'Pull to refresh'}
+            </span>
+          </div>
+        )}
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
           <Suspense

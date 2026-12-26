@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { SpaghettiChart } from '../components/SpaghettiChart';
 import { WeatherIcon } from '../components/WeatherIcon';
+import { useHorizontalSwipe } from '../lib/gestures';
 import {
   cityDisplayName,
   formatLocalShortDate,
@@ -32,8 +33,34 @@ import {
 import { useWeatherStore } from '../store/useWeatherStore';
 
 export const CockpitView: React.FC = () => {
-  const { report, loading, isProgressive, error, unit, lang, theme, setSelectedAuditHour, setActiveView } =
-    useWeatherStore();
+  const {
+    cities,
+    activeCityId,
+    selectCity,
+    report,
+    loading,
+    isProgressive,
+    error,
+    unit,
+    lang,
+    theme,
+    setSelectedAuditHour,
+    setActiveView,
+  } = useWeatherStore();
+
+  const currentIdx = cities.findIndex((c) => c.id === activeCityId);
+  const swipeHandlers = useHorizontalSwipe({
+    onLeft: () => {
+      if (currentIdx >= 0 && currentIdx < cities.length - 1) {
+        selectCity(cities[currentIdx + 1].id);
+      }
+    },
+    onRight: () => {
+      if (currentIdx > 0) {
+        selectCity(cities[currentIdx - 1].id);
+      }
+    },
+  });
 
   const isLight = theme === 'light';
 
@@ -150,14 +177,26 @@ export const CockpitView: React.FC = () => {
         </div>
       )}
 
-      {/* Hero Atmospheric Fusion Card */}
-      <section className="glass-panel rounded-3xl p-5 sm:p-7 relative overflow-hidden">
+      {/* Hero Atmospheric Fusion Card (swipe horizontally on mobile to switch cities) */}
+      <section className="glass-panel rounded-3xl p-5 sm:p-7 relative overflow-hidden" {...swipeHandlers}>
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
                 {cityDisplayName(report.city, lang)}
               </h1>
+              {cities.length > 1 && (
+                <div className="lg:hidden flex items-center gap-1.5 basis-full order-last pt-0.5" aria-hidden="true">
+                  {cities.slice(0, 10).map((c) => (
+                    <span
+                      key={c.id}
+                      className={`h-1.5 rounded-full transition-all ${
+                        c.id === activeCityId ? 'bg-sky-400 w-4' : 'bg-slate-500/45 w-1.5'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
               <span className={`text-xs px-2.5 py-0.5 rounded-full border ${isLight ? 'border-slate-300 text-slate-600' : 'border-slate-700 text-slate-300'}`}>
                 {report.city.country} · {tz}
               </span>

@@ -491,4 +491,20 @@ mod tests {
         // Gusty 8.5 m/s wind should flag breeze risk!
         assert!(plan.risk_flags.iter().any(|r| r.title_en.contains("Gusty")));
     }
+
+    #[test]
+    fn test_engine_opens_custom_db_path() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("aethercast_test_{}_{}", std::process::id(), nanos));
+        let db_path = dir.join("weather_v2.db");
+        let engine = crate::WeatherEngine::new_with_db_path(&db_path).expect("open custom db");
+        let cities = engine.list_cities().expect("list cities");
+        assert!(!cities.is_empty());
+        assert!(db_path.exists());
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

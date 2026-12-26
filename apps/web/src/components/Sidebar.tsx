@@ -8,15 +8,18 @@ import {
   Gauge,
   Globe,
   Layers,
+  LayoutGrid,
   LocateFixed,
   MapPin,
   Plus,
   Trash2,
 } from 'lucide-react';
-import { isDesktopRuntime, transport } from '../lib/transport';
+import { isMacDesktopShell, runtimeKind, runtimeLabel } from '../lib/platform';
+import { transport } from '../lib/transport';
 import type { ActiveView } from '../lib/types';
 import { cityDisplayName, formatTemp } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
+import { MobileMoreSheet } from './MobileMoreSheet';
 import { WeatherIcon } from './WeatherIcon';
 
 const NAV_ITEMS: { id: ActiveView; zh: string; en: string; icon: React.FC<{ className?: string }> }[] = [
@@ -47,9 +50,12 @@ export const Sidebar: React.FC = () => {
 
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
   const [locating, setLocating] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  const isDesktop = isDesktopRuntime();
+  const isMacDesktop = isMacDesktopShell();
   const isLight = theme === 'light';
+  const kind = runtimeKind();
+  const isMoreActive = activeView === 'backtest' || activeView === 'telemetry';
 
   const groups = useMemo(() => {
     const s = new Set<string>(['ALL']);
@@ -108,7 +114,7 @@ export const Sidebar: React.FC = () => {
         {/* Brand Header (extra top clearance for macOS Overlay traffic lights!) */}
         <div
           data-tauri-drag-region
-          className={`px-5 ${isDesktop ? 'pt-9' : 'pt-5'} pb-4 border-b border-slate-700/30 flex items-center justify-between select-none`}
+          className={`px-5 ${isMacDesktop ? 'pt-9' : 'pt-5'} pb-4 border-b border-slate-700/30 flex items-center justify-between select-none`}
         >
           <div className="flex items-center gap-3 pointer-events-none">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/25">
@@ -123,12 +129,12 @@ export const Sidebar: React.FC = () => {
           </div>
           <span
             className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-              isDesktop
+              kind === 'desktop'
                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                 : 'bg-sky-500/15 text-sky-400 border-sky-500/30'
             }`}
           >
-            {isDesktop ? 'Desktop' : 'Web'}
+            {runtimeLabel()}
           </span>
         </div>
 
@@ -297,31 +303,47 @@ export const Sidebar: React.FC = () => {
         </div>
       </aside>
 
-      {/* Mobile / PWA Bottom Navigation with safe-area padding */}
+      {/* Mobile / PWA 5-Tab Bottom Navigation with safe-area padding */}
       <nav
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-40 glass-panel border-t px-1 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] flex items-center justify-around ${
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-40 glass-panel border-t px-1 pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] flex items-center justify-around ${
           isLight ? 'border-slate-200 text-slate-700' : 'border-slate-800 text-slate-200'
         }`}
       >
-        {NAV_ITEMS.map((item) => {
+        {(
+          [
+            { id: 'cockpit', zh: '天气', en: 'Weather', icon: Gauge },
+            { id: 'planner', zh: '出行', en: 'Trip', icon: CalendarCheck },
+            { id: 'map', zh: '雷达', en: 'Radar', icon: Globe },
+            { id: 'compare', zh: '对比', en: 'Compare', icon: Layers },
+          ] as { id: ActiveView; zh: string; en: string; icon: React.FC<{ className?: string }> }[]
+        ).map((item) => {
           const Icon = item.icon;
           const active = activeView === item.id;
           return (
             <button
               key={item.id}
               onClick={() => setActiveView(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium ${
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] font-medium cursor-pointer ${
                 active ? 'text-sky-400' : 'text-slate-400'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="truncate max-w-[56px]">
-                {lang === 'zh' ? item.zh.slice(0, 4) : item.en.split(' ')[0]}
-              </span>
+              <span className="truncate">{lang === 'zh' ? item.zh : item.en}</span>
             </button>
           );
         })}
+        <button
+          onClick={() => setMoreOpen(true)}
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] font-medium cursor-pointer ${
+            isMoreActive ? 'text-sky-400' : 'text-slate-400'
+          }`}
+        >
+          <LayoutGrid className="w-4 h-4" />
+          <span className="truncate">{lang === 'zh' ? '更多' : 'More'}</span>
+        </button>
       </nav>
+
+      <MobileMoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
     </>
   );
 };

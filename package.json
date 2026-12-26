@@ -9,6 +9,8 @@
     "dev:server": "cargo run -p weather-server",
     "dev:desktop": "npm --prefix apps/desktop run tauri dev",
     "build:desktop": "npm --prefix apps/desktop run tauri build",
+    "dev:ios": "npm --prefix apps/desktop run tauri ios dev",
+    "build:ios": "npm --prefix apps/desktop run tauri ios build",
     "test:core": "cargo test -p weather-core",
     "test:all": "cargo test --workspace && npm --prefix apps/web run typecheck"
   }

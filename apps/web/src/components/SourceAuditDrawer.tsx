@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, CheckCircle2, ShieldAlert, X } from 'lucide-react';
+import { useSwipeToDismiss } from '../lib/gestures';
 import type { FusedHourlyPoint, Lang, UnitSystem } from '../lib/types';
 import { formatLocalTime, formatTemp, formatWind, formatWindDir, MODEL_COLORS } from '../lib/units';
 
@@ -13,6 +14,8 @@ interface Props {
 }
 
 export const SourceAuditDrawer: React.FC<Props> = ({ hour, timezone, unit, lang, theme, onClose }) => {
+  const { handlers, style } = useSwipeToDismiss(onClose);
+
   useEffect(() => {
     if (!hour) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,17 +36,22 @@ export const SourceAuditDrawer: React.FC<Props> = ({ hour, timezone, unit, lang,
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center lg:items-stretch lg:justify-end bg-black/55 backdrop-blur-xs"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className={`w-full max-w-2xl h-full overflow-y-auto glass-panel border-l p-5 sm:p-6 shadow-2xl ${
+        className={`w-full lg:max-w-2xl max-h-[90vh] lg:max-h-none lg:h-full overflow-y-auto glass-panel rounded-t-3xl lg:rounded-none border-t lg:border-t-0 lg:border-l p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl ${
           isLight ? 'border-slate-300 text-slate-900' : 'border-slate-700/80 text-slate-100'
         }`}
+        style={style}
         onClick={(e) => e.stopPropagation()}
+        {...handlers}
       >
+        <div className="lg:hidden flex justify-center pb-3 -mt-2">
+          <div className="w-10 h-1 rounded-full bg-slate-500/50" />
+        </div>
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-700/40">
           <div>
             <div className="text-xs uppercase tracking-wider text-sky-400 font-semibold">

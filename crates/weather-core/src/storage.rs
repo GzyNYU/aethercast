@@ -9,10 +9,41 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::path::Path;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const KEYRING_SERVICE: &str = "com.aethercast.weathervisualizer";
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn os_set_secret(account: &str, value: Option<&str>) -> bool {
+    let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, account) else {
+        return false;
+    };
+    match value {
+        Some(v) if !v.trim().is_empty() => entry.set_password(v.trim()).is_ok(),
+        _ => {
+            let _ = entry.delete_credential();
+            true
+        }
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn os_set_secret(_account: &str, _value: Option<&str>) -> bool {
+    false
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn os_get_secret(account: &str) -> Option<String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, account).ok()?;
+    entry.get_password().ok().filter(|s| !s.trim().is_empty())
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn os_get_secret(_account: &str) -> Option<String> {
+    None
+}
+
 /// Secure secret vault: prefers native OS Keychain (macOS Keychain / Windows Credential Manager /
-/// Linux Secret Service) and falls back cleanly in headless/CI/in-memory environments.
+/// Linux Secret Service) and falls back cleanly in mobile/headless/CI/in-memory environments.
 pub struct SecretVault {
     use_os_keyring: bool,
 }
@@ -26,7 +57,7 @@ impl SecretVault {
         if self.use_os_keyring {
             "OS Keychain"
         } else {
-            "Local Encrypted/Scoped DB"
+            "App Sandbox DB"
         }
     }
 
@@ -34,24 +65,14 @@ impl SecretVault {
         if !self.use_os_keyring {
             return false;
         }
-        let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, account) else {
-            return false;
-        };
-        match value {
-            Some(v) if !v.trim().is_empty() => entry.set_password(v.trim()).is_ok(),
-            _ => {
-                let _ = entry.delete_credential();
-                true
-            }
-        }
+        os_set_secret(account, value)
     }
 
     pub fn get_secret(&self, account: &str) -> Option<String> {
         if !self.use_os_keyring {
             return None;
         }
-        let entry = keyring::Entry::new(KEYRING_SERVICE, account).ok()?;
-        entry.get_password().ok().filter(|s| !s.trim().is_empty())
+        os_get_secret(account)
     }
 }
 
@@ -84,9 +105,10 @@ impl Storage {
             std::fs::create_dir_all(parent).ok();
         }
         let conn = Connection::open(path).context("Failed to open SQLite database")?;
-        let use_keyring = std::env::var("AETHERCAST_DISABLE_KEYRING")
-            .map(|v| v != "1" && v.to_lowercase() != "true")
-            .unwrap_or(true);
+        let use_keyring = cfg!(not(any(target_os = "ios", target_os = "android")))
+            && std::env::var("AETHERCAST_DISABLE_KEYRING")
+                .map(|v| v != "1" && v.to_lowercase() != "true")
+                .unwrap_or(true);
         let storage = Self {
             conn: Mutex::new(conn),
             vault: SecretVault::new(use_keyring),

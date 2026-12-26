@@ -1,9 +1,11 @@
 use std::sync::Arc;
+#[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State,
 };
+use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use weather_core::types::{
@@ -14,6 +16,7 @@ use weather_core::WeatherEngine;
 
 type EngineState = Arc<WeatherEngine>;
 
+#[cfg(desktop)]
 fn format_tray_temp(temp_c: f64, unit: &str) -> String {
     match unit {
         "imperial" => format!("{:.1}°F", temp_c * 9.0 / 5.0 + 32.0),
@@ -22,6 +25,7 @@ fn format_tray_temp(temp_c: f64, unit: &str) -> String {
     }
 }
 
+#[cfg(desktop)]
 fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, lang: &str) {
     if let Some(tray) = app.tray_by_id("aethercast-tray") {
         let city_label = if lang == "zh" {
@@ -112,9 +116,11 @@ async fn fetch_city_weather(
         .await
         .map_err(|e| e.to_string())?;
 
-    let unit_str = unit.as_deref().unwrap_or("metric");
     let lang_str = lang.as_deref().unwrap_or("zh");
-    update_tray_label(&app, &report, unit_str, lang_str);
+    #[cfg(desktop)]
+    update_tray_label(&app, &report, unit.as_deref().unwrap_or("metric"), lang_str);
+    #[cfg(mobile)]
+    let _ = &unit;
 
     if let Some(alert) = report.alerts.first() {
         let _ = app
@@ -258,103 +264,122 @@ fn send_native_notification(app: AppHandle, title: String, body: String) -> Resu
         .map_err(|e| e.to_string())
 }
 
+fn init_engine(app: &tauri::App) -> Result<WeatherEngine, Box<dyn std::error::Error>> {
+    #[cfg(desktop)]
+    {
+        let _ = app;
+        Ok(WeatherEngine::new_default()?)
+    }
+    #[cfg(mobile)]
+    {
+        let dir = app.path().app_data_dir()?;
+        Ok(WeatherEngine::new_with_db_path(dir.join("weather_v2.db"))?)
+    }
+}
+
+#[cfg(desktop)]
+fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> tauri::Result<()> {
+    // Register Cmd+Shift+W (macOS) / Ctrl+Shift+W global summon shortcut
+    let summon_shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyW);
+    let _ = app.global_shortcut().register(summon_shortcut);
+
+    let show_item = MenuItem::with_id(app, "show", "打开 / 隐藏 AetherCast (⌘⇧W)", true, None::<&str>)?;
+    let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新融合预报", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "退出 AetherCast", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
+
+    let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
+        .menu(&menu)
+        .tooltip("AetherCast · Weather Visualizer v2.2")
+        .title("AetherCast")
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "refresh" => {
+                let _ = app.emit("tray-refresh-requested", ());
+            }
+            "quit" => {
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        tray_builder = tray_builder.icon(icon.clone());
+    }
+    let _tray = tray_builder.build(app)?;
+
+    // Background 30-minute silent custom alert patrol & tray refresher
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1800));
+        interval.tick().await; // skip immediate tick at launch
+        loop {
+            interval.tick().await;
+            let hits = bg_engine.patrol_custom_alerts().await;
+            for (city, ca) in hits.into_iter().take(2) {
+                let cname = city.local_name.as_deref().unwrap_or(&city.name);
+                let _ = handle
+                    .notification()
+                    .builder()
+                    .title(format!("AetherCast 巡检预警 · {}", cname))
+                    .body(&ca.message_zh)
+                    .show();
+            }
+        }
+    });
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tracing_subscriber::fmt::init();
-    let engine = Arc::new(
-        WeatherEngine::new_default().expect("Failed to initialize AetherCast WeatherEngine"),
-    );
-    let bg_engine = engine.clone();
+    let _ = tracing_subscriber::fmt::try_init();
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let visible = w.is_visible().unwrap_or(false);
-                            if visible && w.is_focused().unwrap_or(false) {
-                                let _ = w.hide();
-                            } else {
-                                let _ = w.show();
-                                let _ = w.set_focus();
-                            }
-                        }
-                    }
-                })
-                .build(),
-        )
-        .manage(engine)
-        .setup(move |app| {
-            // Register Cmd+Shift+W (macOS) / Ctrl+Shift+W global summon shortcut
-            let summon_shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyW);
-            let _ = app.global_shortcut().register(summon_shortcut);
-
-            let show_item = MenuItem::with_id(app, "show", "打开 / 隐藏 AetherCast (⌘⇧W)", true, None::<&str>)?;
-            let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新融合预报", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出 AetherCast", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
-
-            let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
-                .menu(&menu)
-                .tooltip("AetherCast · Weather Visualizer v2.2")
-                .title("AetherCast")
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
+    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    #[cfg(desktop)]
+    let builder = builder.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let visible = w.is_visible().unwrap_or(false);
+                        if visible && w.is_focused().unwrap_or(false) {
+                            let _ = w.hide();
+                        } else {
                             let _ = w.show();
                             let _ = w.set_focus();
                         }
-                    }
-                    "refresh" => {
-                        let _ = app.emit("tray-refresh-requested", ());
-                    }
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
-                });
-
-            if let Some(icon) = app.default_window_icon() {
-                tray_builder = tray_builder.icon(icon.clone());
-            }
-            let _tray = tray_builder.build(app)?;
-
-            // Background 30-minute silent custom alert patrol & tray refresher
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let mut interval = tokio::time::interval(std::time::Duration::from_secs(1800));
-                interval.tick().await; // skip immediate tick at launch
-                loop {
-                    interval.tick().await;
-                    let hits = bg_engine.patrol_custom_alerts().await;
-                    for (city, ca) in hits.into_iter().take(2) {
-                        let cname = city.local_name.as_deref().unwrap_or(&city.name);
-                        let _ = handle
-                            .notification()
-                            .builder()
-                            .title(format!("AetherCast 巡检预警 · {}", cname))
-                            .body(&ca.message_zh)
-                            .show();
                     }
                 }
-            });
+            })
+            .build(),
+    );
 
+    builder
+        .setup(|app| {
+            let engine = Arc::new(init_engine(app)?);
+            app.manage(engine.clone());
+            #[cfg(desktop)]
+            setup_desktop_shell(app, engine)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

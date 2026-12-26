@@ -444,6 +444,11 @@ export const BacktestLabView: React.FC = () => {
                       <span className={row.model_id === 'fusion_v2_huber' ? 'text-sky-300 font-semibold' : ''}>
                         {row.display_name}
                       </span>
+                      {row.model_id === 'open_meteo_aifs' && (
+                        <span className="ml-1.5 inline-block text-[9px] px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-300 border border-pink-500/40 font-semibold align-middle">
+                          AI
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-2.5 text-right font-semibold">{row.mae_temp_c.toFixed(3)}</td>
                     <td className="py-2.5 px-2.5 text-right">{row.rmse_temp_c.toFixed(3)}</td>

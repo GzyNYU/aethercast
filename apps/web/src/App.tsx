@@ -32,12 +32,14 @@ export const App: React.FC = () => {
     unit,
     lang,
     theme,
+    experienceMode,
     selectedAuditHour,
     init,
     refreshActiveCity,
     setUnit,
     setLang,
     toggleTheme,
+    setExperienceMode,
     setSelectedAuditHour,
     setSearchOpen,
   } = useWeatherStore();
@@ -160,6 +162,33 @@ export const App: React.FC = () => {
             >
               <RefreshCw className={`w-4 h-4 text-sky-400 ${loading ? 'animate-spin' : ''}`} />
             </button>
+
+            <div
+              className={`hidden sm:inline-flex rounded-xl p-0.5 border text-xs ${
+                isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900/70 border-slate-800'
+              }`}
+            >
+              {(
+                [
+                  ['simple', lang === 'zh' ? '简洁' : 'Simple'],
+                  ['pro', 'Pro'],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  onClick={() => setExperienceMode(m)}
+                  className={`px-2 py-1 rounded-lg font-medium cursor-pointer transition-colors ${
+                    experienceMode === m
+                      ? m === 'pro'
+                        ? 'bg-violet-500 text-white'
+                        : 'bg-sky-500 text-white'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
             <div
               className={`hidden sm:inline-flex rounded-xl p-0.5 border text-xs ${

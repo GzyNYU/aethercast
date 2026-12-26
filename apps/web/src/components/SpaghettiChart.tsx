@@ -4,6 +4,7 @@ import type { ECBasicOption } from 'echarts/types/dist/shared';
 import type { FusedHourlyPoint, FusedWeatherReport, Lang, UnitSystem } from '../lib/types';
 import { convertTemp, formatLocalTime, MODEL_COLORS, tempUnitLabel } from '../lib/units';
 import { useECharts } from '../lib/useECharts';
+import { useWeatherStore } from '../store/useWeatherStore';
 
 type MetricTab = 'temp' | 'precip' | 'wind' | 'humidity';
 type Horizon = 24 | 48 | 72 | 168;
@@ -17,10 +18,14 @@ interface Props {
 }
 
 export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onSelectHour }) => {
+  const experienceMode = useWeatherStore((s) => s.experienceMode);
   const [metric, setMetric] = useState<MetricTab>('temp');
   const [horizon, setHorizon] = useState<Horizon>(72);
   const [showV1Baseline, setShowV1Baseline] = useState(true);
   const [showConfidenceBand, setShowConfidenceBand] = useState(true);
+  const [expandedInSimple, setExpandedInSimple] = useState(false);
+
+  const showDetailedModels = experienceMode === 'pro' || expandedInSimple;
 
   const providerList = useMemo(() => {
     const map = new Map<string, string>();
@@ -111,29 +116,31 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
         });
       }
 
-      // Individual NWP model spaghetti curves
-      for (const p of providerList) {
-        if (!visibleModels[p.id]) continue;
-        const color = MODEL_COLORS[p.id] || '#94a3b8';
-        series.push({
-          name: p.name,
-          type: 'line',
-          smooth: 0.25,
-          showSymbol: false,
-          z: 3,
-          data: slice.map((pt) => {
-            const c = pt.contributions.find((x) => x.provider_id === p.id);
-            return c?.bias_adjusted_temp_c != null
-              ? Number(convertTemp(c.bias_adjusted_temp_c, unit).toFixed(2))
-              : null;
-          }),
-          lineStyle: { width: 1.35, opacity: 0.62, color },
-          itemStyle: { color },
-        });
+      // Individual NWP & AI model spaghetti curves (shown in Pro mode or when expanded)
+      if (showDetailedModels) {
+        for (const p of providerList) {
+          if (!visibleModels[p.id]) continue;
+          const color = MODEL_COLORS[p.id] || '#94a3b8';
+          series.push({
+            name: p.name,
+            type: 'line',
+            smooth: 0.25,
+            showSymbol: false,
+            z: 3,
+            data: slice.map((pt) => {
+              const c = pt.contributions.find((x) => x.provider_id === p.id);
+              return c?.bias_adjusted_temp_c != null
+                ? Number(convertTemp(c.bias_adjusted_temp_c, unit).toFixed(2))
+                : null;
+            }),
+            lineStyle: { width: 1.35, opacity: 0.62, color },
+            itemStyle: { color },
+          });
+        }
       }
 
-      // Honest uncalibrated v1 Baseline Median dashed line
-      if (showV1Baseline) {
+      // Honest uncalibrated v1 Baseline Median dashed line (Pro / expanded only)
+      if (showDetailedModels && showV1Baseline) {
         series.push({
           name: lang === 'zh' ? 'v1 原始中位数基线' : 'v1 Raw Median Baseline',
           type: 'line',
@@ -317,7 +324,7 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
           },
       series,
     };
-  }, [slice, metric, unit, lang, theme, showV1Baseline, showConfidenceBand, visibleModels, providerList, report.city.timezone]);
+  }, [slice, metric, unit, lang, theme, showV1Baseline, showConfidenceBand, showDetailedModels, visibleModels, providerList, report.city.timezone]);
 
   const containerRef = useECharts(option, (params) => {
     if (typeof params.dataIndex === 'number' && slice[params.dataIndex]) {
@@ -388,52 +395,87 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
 
       {metric === 'temp' && (
         <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 mb-3 overflow-x-auto pb-1">
-          <button
-            onClick={() => setShowV1Baseline((v) => !v)}
-            className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
-              showV1Baseline
-                ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
-            }`}
-          >
-            <GitCompare className="w-3 h-3" />
-            {lang === 'zh' ? '对比原版 v1 原始中位数' : 'Compare v1 Raw Median'}
-          </button>
-
-          <button
-            onClick={() => setShowConfidenceBand((v) => !v)}
-            className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
-              showConfidenceBand
-                ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
-                : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
-            }`}
-          >
-            <Eye className="w-3 h-3" />
-            P10–P90
-          </button>
-
-          <span className="shrink-0 h-3.5 w-px bg-slate-700/60 mx-0.5" />
-
-          {providerList.map((p) => {
-            const on = visibleModels[p.id] ?? true;
-            const color = MODEL_COLORS[p.id] || '#94a3b8';
-            return (
+          {!showDetailedModels ? (
+            <>
               <button
-                key={p.id}
-                onClick={() => setVisibleModels((prev) => ({ ...prev, [p.id]: !on }))}
-                className={`shrink-0 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
-                  on
-                    ? isLight
-                      ? 'bg-white border-slate-300 text-slate-700'
-                      : 'bg-slate-800/70 border-slate-700 text-slate-200'
-                    : 'opacity-40 border-slate-800 text-slate-500'
+                onClick={() => setShowConfidenceBand((v) => !v)}
+                className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                  showConfidenceBand
+                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
+                    : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
                 }`}
               >
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-                {p.name}
+                <Eye className="w-3 h-3" />
+                {lang === 'zh' ? '可能温度范围 (P10–P90)' : 'Range (P10–P90)'}
               </button>
-            );
-          })}
+              <button
+                onClick={() => setExpandedInSimple(true)}
+                className="shrink-0 inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border border-violet-400/40 bg-violet-500/12 text-violet-300 hover:bg-violet-500/20 transition-all cursor-pointer"
+              >
+                <GitCompare className="w-3 h-3" />
+                {lang === 'zh'
+                  ? `展开 ${providerList.length} 源明细曲线（含 AI）`
+                  : `Show ${providerList.length} Source Curves (incl. AI)`}
+              </button>
+            </>
+          ) : (
+            <>
+              {experienceMode === 'simple' && (
+                <button
+                  onClick={() => setExpandedInSimple(false)}
+                  className="shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border border-slate-600 text-slate-300 cursor-pointer"
+                >
+                  {lang === 'zh' ? '收起明细' : 'Collapse'}
+                </button>
+              )}
+              <button
+                onClick={() => setShowV1Baseline((v) => !v)}
+                className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                  showV1Baseline
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                    : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
+                }`}
+              >
+                <GitCompare className="w-3 h-3" />
+                {lang === 'zh' ? '对比原版 v1 原始中位数' : 'Compare v1 Raw Median'}
+              </button>
+
+              <button
+                onClick={() => setShowConfidenceBand((v) => !v)}
+                className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                  showConfidenceBand
+                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
+                    : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
+                }`}
+              >
+                <Eye className="w-3 h-3" />
+                P10–P90
+              </button>
+
+              <span className="shrink-0 h-3.5 w-px bg-slate-700/60 mx-0.5" />
+
+              {providerList.map((p) => {
+                const on = visibleModels[p.id] ?? true;
+                const color = MODEL_COLORS[p.id] || '#94a3b8';
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => setVisibleModels((prev) => ({ ...prev, [p.id]: !on }))}
+                    className={`shrink-0 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                      on
+                        ? isLight
+                          ? 'bg-white border-slate-300 text-slate-700'
+                          : 'bg-slate-800/70 border-slate-700 text-slate-200'
+                        : 'opacity-40 border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+                    {p.name}
+                  </button>
+                );
+              })}
+            </>
+          )}
         </div>
       )}
 

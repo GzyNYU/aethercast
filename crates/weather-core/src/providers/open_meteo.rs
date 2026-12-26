@@ -35,6 +35,23 @@ impl OpenMeteoModelProvider {
         }
     }
 
+    pub fn ecmwf_aifs() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_aifs",
+                display_name: "ECMWF AIFS (AI)",
+                description_zh: "欧洲中心新一代深度学习 AI 气象大模型（图神经网络端到端预报，免 Key，6 合 1 批量合单）",
+                description_en: "ECMWF Artificial Intelligence Forecasting System (graph neural network global model, zero-key, 6-in-1 batched)",
+                tier: "free_ai",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.30,
+                daily_quota_limit: 2000,
+            },
+            model_param: "ecmwf_aifs025_single",
+        }
+    }
+
     pub fn gfs() -> Self {
         Self {
             meta: ProviderMeta {
@@ -107,6 +124,7 @@ impl OpenMeteoModelProvider {
 pub fn model_param_for_provider_id(provider_id: &str) -> Option<&'static str> {
     match provider_id {
         "open_meteo_ecmwf" => Some("ecmwf_ifs025"),
+        "open_meteo_aifs" => Some("ecmwf_aifs025_single"),
         "open_meteo_gfs" => Some("gfs_seamless"),
         "open_meteo_icon" => Some("icon_seamless"),
         "open_meteo_jma" => Some("jma_seamless"),
@@ -520,6 +538,7 @@ pub async fn fetch_historical_dataset(
 ) -> Result<HistoricalDataset> {
     let models = [
         ("open_meteo_ecmwf", "ECMWF IFS", "ecmwf_ifs025"),
+        ("open_meteo_aifs", "ECMWF AIFS (AI)", "ecmwf_aifs025_single"),
         ("open_meteo_gfs", "NOAA GFS", "gfs_seamless"),
         ("open_meteo_icon", "DWD ICON", "icon_seamless"),
         ("open_meteo_jma", "JMA GSM/MSM", "jma_seamless"),

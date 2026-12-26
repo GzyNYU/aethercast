@@ -507,4 +507,17 @@ mod tests {
         drop(engine);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn test_ecmwf_aifs_ai_model_registered() {
+        let aifs = OpenMeteoModelProvider::ecmwf_aifs();
+        assert_eq!(aifs.meta.id, "open_meteo_aifs");
+        assert_eq!(aifs.meta.tier, "free_ai");
+        assert_eq!(
+            crate::providers::open_meteo::model_param_for_provider_id("open_meteo_aifs"),
+            Some("ecmwf_aifs025_single")
+        );
+        let all = crate::providers::build_default_providers();
+        assert!(all.iter().any(|p| p.meta().id == "open_meteo_aifs"));
+    }
 }

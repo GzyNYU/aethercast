@@ -15,6 +15,7 @@ import {
   Loader2,
   MapPin,
   Search,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Shirt,
@@ -29,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { WeatherIcon } from '../components/WeatherIcon';
+import { isNativeMobile } from '../lib/platform';
 import { transport } from '../lib/transport';
 import type { City, TripHourSlot, TripPlanReport } from '../lib/types';
 import {
@@ -287,6 +289,55 @@ export const TripPlannerView: React.FC = () => {
     }
   };
 
+  const handleShareBrief = async () => {
+    if (!plan) return;
+    const cityLabel = cityDisplayName(plan.city, lang);
+    const lines = [
+      lang === 'zh'
+        ? `【AetherCast 出行气象简报】${plan.target_date} · ${cityLabel}`
+        : `[AetherCast Trip Brief] ${plan.target_date} · ${cityLabel}`,
+      lang === 'zh'
+        ? `活动：${plan.activity_title_zh}｜适宜度 ${Math.round(plan.overall_score)}/100（${plan.verdict_zh}）`
+        : `Activity: ${plan.activity_title_en} | Score ${Math.round(plan.overall_score)}/100 (${plan.verdict_en})`,
+    ];
+    if (plan.best_window) {
+      lines.push(lang === 'zh' ? `最佳时段：${plan.best_window.reason_zh}` : `Best Window: ${plan.best_window.reason_en}`);
+    }
+    for (const p of plan.periods) {
+      lines.push(
+        lang === 'zh'
+          ? `· ${p.label_zh}：${formatTemp(p.temp_min, unit, 0)}~${formatTemp(p.temp_max, unit, 0)}，降水 ≤${Math.round(p.precip_prob_max)}%，评分 ${Math.round(p.score)}`
+          : `· ${p.label_en}: ${formatTemp(p.temp_min, unit, 0)}~${formatTemp(p.temp_max, unit, 0)}, rain ≤${Math.round(p.precip_prob_max)}%, score ${Math.round(p.score)}`
+      );
+    }
+    if (plan.packing_checklist.length > 0) {
+      const items = plan.packing_checklist.map((i) => (lang === 'zh' ? i.title_zh : i.title_en)).join(' / ');
+      lines.push(lang === 'zh' ? `穿衣与装备：${items}` : `Packing: ${items}`);
+    }
+    if (plan.risk_flags.length > 0) {
+      const risks = plan.risk_flags.map((r) => (lang === 'zh' ? r.title_zh : r.title_en)).join('；');
+      lines.push(lang === 'zh' ? `风险提示：${risks}` : `Risks: ${risks}`);
+    }
+    const text = lines.join('\n');
+
+    if (isNativeMobile() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `${cityLabel} ${plan.target_date}`, text });
+        return;
+      } catch {
+        // Fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setSavedNotice(lang === 'zh' ? '已复制行程气象简报到剪贴板' : 'Copied trip brief to clipboard');
+      setTimeout(() => setSavedNotice(null), 2600);
+    } catch {
+      setSavedNotice(lang === 'zh' ? '复制失败，请稍后重试' : 'Copy failed');
+      setTimeout(() => setSavedNotice(null), 2600);
+    }
+  };
+
   const isLight = theme === 'light';
   const activeDate = plan?.target_date || targetDate;
   const palette = scorePalette(plan?.overall_score ?? 75);
@@ -305,17 +356,28 @@ export const TripPlannerView: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === 'zh'
-              ? '直连 6 源融合逐小时数据：支持全球任意地点临时查询（无需先收藏）、未来 7 天任意日期、6 类活动量化评分与穿衣风险清单'
-              : 'Powered directly by 6-source fused hourly data: query any global place ad-hoc across the next 7 days with quantitative scoring & gear checklists'}
+              ? '直连 7 源融合逐小时数据（含 ECMWF AIFS AI 模式）：全球任意地点即搜即查、未来 7 天评分与穿衣风险清单'
+              : 'Powered by 7-source fused hourly data (incl. ECMWF AIFS AI): query any global place across the next 7 days'}
           </p>
         </div>
 
-        {savedNotice && (
-          <div className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            {savedNotice}
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {plan && (
+            <button
+              onClick={handleShareBrief}
+              className="px-3 py-1.5 rounded-xl bg-sky-500/18 hover:bg-sky-500/28 border border-sky-400/40 text-sky-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              {lang === 'zh' ? '分享行程简报' : 'Share Brief'}
+            </button>
+          )}
+          {savedNotice && (
+            <div className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {savedNotice}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Interactive Control Panel */}

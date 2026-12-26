@@ -1,45 +1,82 @@
-# AetherCast · Weather Visualizer v2.0
+# AetherCast · Multi-Source Weather Intelligence (v2.3)
 
-**多源气象数据智能融合、可信度回测与全端可视化平台**（原 Java Swing 三源天气系统的全面强化重构版）。
+**Open-source, privacy-first, white-box multi-model weather fusion, AI vs. physics backtesting & trip planning platform** — built with **Rust + Tauri v2 + React 19**.
 
-## 核心特性
+**开源、本地优先、白盒可审计的多源气象融合、AI 气象大模型同台回测与确定性出行决策平台**（原 Java Swing 三源天气项目的全面重构版）。
 
-- **全端统一架构**：一套 Rust 核心引擎（`weather-core`）+ 一套 React 19 / TypeScript UI，支持：
-  - **原生桌面端（Tauri v2）**：直接静态内嵌核心引擎（零外部服务端进程），支持 macOS 菜单栏 / 系统托盘实时融合温度、原生通知、离线 SQLite 缓存。
-  - **Web / PWA 全栈端（Axum + SSE）**：支持渐进式流式融合推送与一键 Docker Compose 部署。
-  - **移动端适配**：响应式底部导航 + PWA 离线安装 + Tauri v2 Mobile 工程就绪。
-- **免 Key 开箱即用 + 插件化扩展**：
-  - 默认内置 6 大独立免 Key 源：**ECMWF IFS、NOAA GFS、DWD ICON、JMA GSM/MSM、CMC GEM、MET Norway** + Open-Meteo AQI/Geocoding/Elevation + **RainViewer 全球实时降水雷达** + **NOAA/NWS 官方预警** + **METAR 机场地面站实况**。
-  - 热插拔支持 **OpenWeatherMap**、**WeatherAPI.com**、**和风天气 QWeather**（可在设置页随时填写 Key 启用）。
-- **四阶段稳健融合引擎**：
-  1. 海拔气温递减率修正（$-6.5\,^\circ\text{C/km}$）、PCHIP 保形单调插值、物理边界 + MAD 离群检测。
-  2. 动态加权 Huber M-估计、风向风速 $(u, v)$ 矢量融合（消除 $359^\circ/1^\circ$ 环绕陷阱）、零膨胀双阶段降水建模、灾害保全离散天气投票。
-  3. 实时 P10–P90 置信带、共识度评分（0–100%）、多源分歧预警，以及 **v1 原版中位数 vs v2 动态融合实时对比开关**。
-  4. **严格因果在线历史回测实验室**：拉取真实多模型历史预报 vs ERA5 实况真值，量化对比 MAE / RMSE / Bias / Brier Score，输出 24 小时系统偏差热力图，并通过 Hedge 乘性权重更新自动写回 SQLite。
-- **出行与活动气象决策台（零幻觉确定性引擎）**：直连 6 源融合逐小时预报，支持全球任意地点临时查询（无需先收藏）、未来 7 天任意日期与时段筛选、6 类户外/通勤活动四维量化评分、早/午/晚三时段拆解、穿衣装备与风险分歧清单，以及未来 72 小时最佳窗口推荐。
+---
 
-## 快速运行
+## Why AetherCast? / 为什么做 AetherCast？
 
-### 1. 原生桌面端（Tauri v2，推荐首选）
+- **White-box ensemble fusion (白盒可审计融合)** — Unlike black-box blended forecasts, AetherCast combines **7 zero-key global sources** (**6 physical NWP models + 1 AI model: ECMWF AIFS**) into a single robust forecast with **P10–P90 conformal confidence bands**, consensus scores, and per-hour source audit drawers.
+- **AI vs. Physics Backtesting (AI 大模型 vs 传统物理模式同台 PK)** — One-click causal walk-forward verification against **ERA5 reanalysis truth**, computing **MAE / RMSE / CRPS / Brier / 24h diurnal bias heatmaps**, featuring **ECMWF AIFS (AI)** head-to-head against **ECMWF IFS, NOAA GFS, DWD ICON, JMA GSM/MSM, and CMC GEM**.
+- **Simple / Pro Dual Experience (简洁 / 专业双视角)** — Default **Simple** mode gives everyday travelers plain-language reliability badges and attire/trip tips; one-click **Pro** mode unlocks `N_eff`, raw v1 median baselines, 24h Fourier diurnal calibration, collinearity discounting, and METAR ground-station deltas.
+- **Deterministic Trip & Activity Planner (零幻觉出行决策台)** — Search any global place ad-hoc (no need to save it first), evaluate the next 7 days across 6 activity profiles, inspect morning/afternoon/evening breakdowns, packing checklists, and share/copy a crisp trip brief.
+- **Local-first & Zero-key (纯端侧离线 · 免 Key 开箱即用)** — SQLite WAL caching, OS Keychain secret vault on desktop, strict privacy (`PrivacyInfo.xcprivacy`), zero tracking, zero accounts.
+
+---
+
+## Architecture / 四阶段稳健融合架构
+
+```mermaid
+flowchart LR
+    A["7 Zero-Key Sources<br/>ECMWF IFS · ECMWF AIFS (AI)<br/>GFS · ICON · JMA · GEM · MET Norway"] --> B["Open-Meteo 6-in-1 Coalescing<br/>+ MET 304 Conditional Cache"]
+    B --> C["Stage 1: Lapse-Rate & PCHIP<br/>Physical Bounds + MAD Outliers"]
+    C --> D["Stage 2: 24h Fourier Debiasing<br/>Collinearity Discount + Huber M-Est"]
+    D --> E["Stage 3: Vector Wind (u,v)<br/>Hazard Preservation + P10–P90"]
+    E --> F["Stage 4: ERA5 Causal Backtest<br/>Hedge Weights + Conformal α"]
+    F --> G["macOS · iOS · Android · Web/PWA<br/>SQLite Offline Cache"]
+```
+
+---
+
+## Quick Start / 快速开始
+
+### 1. macOS Native Desktop (Apple Silicon)
 ```bash
 npm run dev:desktop
-# 打包原生 macOS .app / .dmg 安装包
+# Build .app and .dmg installer
 npm run build:desktop
 ```
 
-### 2. Web 全栈模式（Axum + React）
+### 2. iOS Simulator / Device (requires Xcode)
 ```bash
-# 先构建前端静态包，再启动一体化 Web 服务（访问 http://127.0.0.1:8787）
-npm run build:web
-npm run dev:server
+npm run dev:ios
+# Release archive / build
+npm run build:ios
 ```
 
-### 3. Docker 一键部署
+### 3. Web Full-Stack (Axum + SSE + React 19)
+```bash
+npm run build:web
+npm run dev:server
+# Open http://127.0.0.1:8787
+```
+
+### 4. Docker One-Click Deploy
 ```bash
 docker compose up -d --build
 ```
 
-### 4. 运行核心算法与工程测试
+### 5. Run Verification Suite
 ```bash
-npm run test:all
+cargo clippy --workspace --all-targets -- -D warnings
+AETHERCAST_DISABLE_KEYRING=1 cargo test --workspace
+npm --prefix apps/web run build
 ```
+
+---
+
+## Data Source Attribution / 数据源版权致谢
+
+AetherCast is free and open-source (**MIT License**). Live meteorological data is provided by:
+- **Open-Meteo** (CC-BY 4.0, non-commercial free tier): **ECMWF IFS**, **ECMWF AIFS (AI)**, **NOAA GFS**, **DWD ICON**, **JMA GSM/MSM**, **CMC GEM**, ERA5 archive, Air Quality, Pollen, Geocoding & Elevation.
+- **MET Norway** Locationforecast 2.0 (CC-BY 4.0) with `If-Modified-Since`/304 conditional caching.
+- **RainViewer** public precipitation radar tiles (up to z=7 with linear overzoom).
+- **Esri ArcGIS** Dark/Light/Satellite & **OpenStreetMap** basemap tiles.
+- **NOAA / NWS** official weather alerts & Aviation Weather **METAR** observations.
+- Optional user-key plugins: OpenWeatherMap, WeatherAPI.com, QWeather.
+
+## License
+
+Licensed under the [MIT License](LICENSE).

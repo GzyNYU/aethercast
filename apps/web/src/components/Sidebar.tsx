@@ -7,6 +7,7 @@ import {
   FlaskConical,
   Gauge,
   Globe,
+  Info,
   Layers,
   LayoutGrid,
   LocateFixed,
@@ -20,6 +21,7 @@ import { transport } from '../lib/transport';
 import type { ActiveView } from '../lib/types';
 import { cityDisplayName, formatTemp } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
+import { AboutModal } from './AboutModal';
 import { MobileMoreSheet } from './MobileMoreSheet';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -52,6 +54,7 @@ export const Sidebar: React.FC = () => {
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
   const [locating, setLocating] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const isMacDesktop = isMacDesktopShell();
   const isLight = theme === 'light';
@@ -118,13 +121,15 @@ export const Sidebar: React.FC = () => {
           className={`px-5 ${isMacDesktop ? 'pt-9' : 'pt-5'} pb-4 border-b border-slate-700/30 flex items-center justify-between select-none`}
         >
           <div className="flex items-center gap-3 pointer-events-none">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/25">
-              <span className="text-white font-bold text-sm tracking-tight">AC</span>
-            </div>
+            <img
+              src="/icon-192.png"
+              alt="AetherCast"
+              className="w-9 h-9 rounded-xl shadow-lg shadow-cyan-500/20 shrink-0"
+            />
             <div>
               <div className="font-semibold text-[15px] tracking-tight leading-tight">AetherCast</div>
               <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                Weather Visualizer v2.2
+                v2.3 · Open-Source
               </div>
             </div>
           </div>
@@ -302,6 +307,16 @@ export const Sidebar: React.FC = () => {
             );
           })}
         </div>
+
+        <div className="px-3 py-2 border-t border-slate-700/30">
+          <button
+            onClick={() => setAboutOpen(true)}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] text-slate-400 hover:text-sky-300 hover:bg-slate-800/50 transition-colors cursor-pointer"
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>{lang === 'zh' ? '关于与数据源致谢' : 'About & Data Sources'}</span>
+          </button>
+        </div>
       </aside>
 
       {/* Mobile / PWA 5-Tab Bottom Navigation with safe-area padding */}
@@ -350,7 +365,12 @@ export const Sidebar: React.FC = () => {
         </button>
       </nav>
 
-      <MobileMoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+      <MobileMoreSheet
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
+      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
   );
 };

@@ -45,9 +45,13 @@ export const CockpitView: React.FC = () => {
     unit,
     lang,
     theme,
+    experienceMode,
+    setExperienceMode,
     setSelectedAuditHour,
     setActiveView,
   } = useWeatherStore();
+
+  const isPro = experienceMode === 'pro';
 
   const currentIdx = cities.findIndex((c) => c.id === activeCityId);
   const swipeHandlers = useHorizontalSwipe({
@@ -209,7 +213,7 @@ export const CockpitView: React.FC = () => {
                   {Math.round(report.city.elevation_m)}m {lang === 'zh' ? '海拔校正' : 'Lapse-Adj'}
                 </span>
               )}
-              {report.has_learned_priors && (
+              {isPro && report.has_learned_priors && (
                 <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-violet-500/18 text-violet-300 border border-violet-400/35">
                   {lang === 'zh' ? '24h 谐波已校准' : '24h Harmonic Calibrated'}
                 </span>
@@ -219,7 +223,21 @@ export const CockpitView: React.FC = () => {
                 className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full border cursor-pointer hover:brightness-110 transition-all tabular-nums ${consensusBadgeColor}`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                {lang === 'zh' ? '共识度' : 'Consensus'} {cur.consensus_score.toFixed(0)}% · N_eff={cur.effective_independent_sources.toFixed(1)}
+                {isPro
+                  ? `${lang === 'zh' ? '共识度' : 'Consensus'} ${cur.consensus_score.toFixed(0)}% · N_eff=${cur.effective_independent_sources.toFixed(1)}`
+                  : `${
+                      cur.consensus_tier === 'high'
+                        ? lang === 'zh'
+                          ? '预报高度可靠'
+                          : 'High Confidence'
+                        : cur.consensus_tier === 'moderate'
+                        ? lang === 'zh'
+                          ? '存在一定分歧'
+                          : 'Moderate Spread'
+                        : lang === 'zh'
+                        ? '多源分歧较大'
+                        : 'Low Confidence'
+                    } · ${Math.round(cur.consensus_score)}%`}
               </button>
             </div>
 
@@ -246,9 +264,42 @@ export const CockpitView: React.FC = () => {
                       H {formatTemp(today.temp_max, unit, 0)} · L {formatTemp(today.temp_min, unit, 0)}
                     </span>
                   )}
-                  <span className="text-xs text-amber-400 tabular-nums">
-                    v1 {lang === 'zh' ? '原始中位数' : 'Raw Median'}: {formatTemp(cur.temp_baseline_median, unit, 1)}
-                  </span>
+                  {isPro ? (
+                    <span className="text-xs text-amber-400 tabular-nums">
+                      v1 {lang === 'zh' ? '原始中位数' : 'Raw Median'}: {formatTemp(cur.temp_baseline_median, unit, 1)}
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => setActiveView('planner')}
+                      className="text-xs text-emerald-400 hover:underline cursor-pointer text-left"
+                    >
+                      {(() => {
+                        const rain = cur.precip_prob_pct >= 40;
+                        const cold = cur.feels_like_c <= 5;
+                        const hot = cur.feels_like_c >= 29;
+                        const msg = rain
+                          ? lang === 'zh'
+                            ? '有明显降水可能，出门建议备伞或防水外套'
+                            : 'Rain likely — bring an umbrella or rain shell'
+                          : cold
+                          ? lang === 'zh'
+                            ? '体感偏冷，建议注意防风保暖叠穿'
+                            : 'Chilly feel — wear windproof warm layers'
+                          : hot
+                          ? lang === 'zh'
+                            ? '体感偏热，注意防晒与及时补水'
+                            : 'Hot feel — stay hydrated and use sun protection'
+                          : cur.consensus_tier === 'divergent'
+                          ? lang === 'zh'
+                            ? '未来各模型分歧较大，出行前建议再次刷新'
+                            : 'Models disagree — recheck before heading out'
+                          : lang === 'zh'
+                          ? '当前气象条件总体舒适，适宜常规出行'
+                          : 'Comfortable conditions for general outdoor plans';
+                        return `${msg} · ${lang === 'zh' ? '出行决策 →' : 'Trip Planner →'}`;
+                      })()}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -451,15 +502,37 @@ export const CockpitView: React.FC = () => {
           <div className="glass-card rounded-2xl p-4 flex flex-col justify-between">
             <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium">
               <Thermometer className="w-4 h-4 text-amber-400" />
-              {lang === 'zh' ? '热力学与舒适指标' : 'Thermodynamics'}
+              {isPro
+                ? lang === 'zh'
+                  ? '热力学与舒适指标'
+                  : 'Thermodynamics'
+                : lang === 'zh'
+                ? '体感与舒适度'
+                : 'Comfort Metrics'}
             </div>
             <div className="grid grid-cols-2 gap-2.5 my-2.5">
               <div>
-                <div className="text-[11px] text-slate-400">{lang === 'zh' ? '湿球温度' : 'Wet-Bulb'}</div>
+                <div className="text-[11px] text-slate-400">
+                  {isPro
+                    ? lang === 'zh'
+                      ? '湿球温度'
+                      : 'Wet-Bulb'
+                    : lang === 'zh'
+                    ? '闷热指数（湿球）'
+                    : 'Heat Stress'}
+                </div>
                 <div className="text-lg font-bold tabular-nums text-cyan-300">{formatTemp(cur.wet_bulb_c, unit, 1)}</div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">{lang === 'zh' ? '露点温度' : 'Dew Point'}</div>
+                <div className="text-[11px] text-slate-400">
+                  {isPro
+                    ? lang === 'zh'
+                      ? '露点温度'
+                      : 'Dew Point'
+                    : lang === 'zh'
+                    ? '空气露点'
+                    : 'Dew Point'}
+                </div>
                 <div className="text-lg font-bold tabular-nums">{formatTemp(cur.dew_point_c, unit, 1)}</div>
               </div>
               <div>
@@ -467,8 +540,24 @@ export const CockpitView: React.FC = () => {
                 <div className="text-sm font-semibold tabular-nums">{Math.round(cur.humidity_pct)}%</div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">VPD / hPa</div>
-                <div className="text-sm font-semibold tabular-nums">{cur.vpd_kpa.toFixed(2)} kPa</div>
+                <div className="text-[11px] text-slate-400">
+                  {isPro ? 'VPD / hPa' : lang === 'zh' ? '干燥程度' : 'Dryness'}
+                </div>
+                <div className="text-sm font-semibold tabular-nums">
+                  {isPro
+                    ? `${cur.vpd_kpa.toFixed(2)} kPa`
+                    : cur.vpd_kpa > 1.5
+                    ? lang === 'zh'
+                      ? '偏干燥'
+                      : 'Dry'
+                    : cur.vpd_kpa < 0.4
+                    ? lang === 'zh'
+                      ? '偏潮湿'
+                      : 'Humid'
+                    : lang === 'zh'
+                    ? '舒适'
+                    : 'Balanced'}
+                </div>
               </div>
             </div>
             <div className="text-[11px] text-slate-400 tabular-nums">
@@ -553,61 +642,87 @@ export const CockpitView: React.FC = () => {
         </div>
       </div>
 
-      {/* Active Providers Telemetry Strip */}
-      <section className="glass-card rounded-2xl p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            {lang === 'zh' ? '本次聚合参与源（5合1合单 · 权重 · 24h谐波校准 · 响应耗时）' : 'Participating Providers in This Fusion Run'}
+      {/* Active Providers Telemetry Strip (compact in Simple mode, detailed cards in Pro mode) */}
+      {isPro ? (
+        <section className="glass-card rounded-2xl p-4">
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              {lang === 'zh'
+                ? '本次聚合参与源（6合1合单 · 含 AI 模式 · 权重 · 谐波校准 · 响应耗时）'
+                : 'Participating Providers (6-in-1 Batch · incl. AI Model · Weights & Latency)'}
+            </div>
+            {loading && <span className="text-xs text-sky-400 animate-pulse">{lang === 'zh' ? '刷新中...' : 'Refreshing...'}</span>}
           </div>
-          {loading && <span className="text-xs text-sky-400 animate-pulse">{lang === 'zh' ? '刷新中...' : 'Refreshing...'}</span>}
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {report.provider_statuses.map((st) => {
-            const color = MODEL_COLORS[st.provider_id] || '#94a3b8';
-            return (
-              <div
-                key={st.provider_id}
-                className={`rounded-xl p-2.5 border text-xs ${
-                  st.ok
-                    ? isLight
-                      ? 'bg-white/60 border-slate-200'
-                      : 'bg-slate-900/50 border-slate-800/80'
-                    : 'bg-rose-500/10 border-rose-500/35'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="flex items-center gap-1.5 font-medium truncate">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: st.ok ? color : '#f43f5e' }} />
-                    <span className="truncate">{st.provider_name}</span>
-                  </span>
-                  {st.batched && (
-                    <span className="text-[9px] px-1 rounded bg-cyan-500/15 text-cyan-300 shrink-0">5in1</span>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+            {report.provider_statuses.map((st) => {
+              const color = MODEL_COLORS[st.provider_id] || '#94a3b8';
+              const isAi = st.provider_id === 'open_meteo_aifs';
+              return (
+                <div
+                  key={st.provider_id}
+                  className={`rounded-xl p-2.5 border text-xs ${
+                    st.ok
+                      ? isLight
+                        ? 'bg-white/60 border-slate-200'
+                        : 'bg-slate-900/50 border-slate-800/80'
+                      : 'bg-rose-500/10 border-rose-500/35'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="flex items-center gap-1.5 font-medium truncate">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: st.ok ? color : '#f43f5e' }} />
+                      <span className="truncate">{st.provider_name}</span>
+                    </span>
+                    {isAi ? (
+                      <span className="text-[9px] px-1 rounded bg-pink-500/20 text-pink-300 border border-pink-500/40 shrink-0 font-semibold">
+                        AI
+                      </span>
+                    ) : st.batched ? (
+                      <span className="text-[9px] px-1 rounded bg-cyan-500/15 text-cyan-300 shrink-0">6in1</span>
+                    ) : null}
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                    <span>w={st.weight_used.toFixed(2)}</span>
+                    <span>
+                      {st.ok
+                        ? st.stale
+                          ? 'STALE'
+                          : st.from_cache
+                          ? 'CACHE'
+                          : `${st.latency_ms}ms`
+                        : 'ERR'}
+                    </span>
+                  </div>
+                  {(st.bias_correction_c !== 0 || st.has_diurnal_harmonic) && (
+                    <div className="text-[10px] text-violet-400 tabular-nums mt-0.5">
+                      {st.has_diurnal_harmonic ? '24h~ ' : 'bias '}
+                      {st.bias_correction_c > 0 ? '+' : ''}
+                      {st.bias_correction_c.toFixed(2)}°C
+                    </div>
                   )}
                 </div>
-                <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
-                  <span>w={st.weight_used.toFixed(2)}</span>
-                  <span>
-                    {st.ok
-                      ? st.stale
-                        ? 'STALE'
-                        : st.from_cache
-                        ? 'CACHE'
-                        : `${st.latency_ms}ms`
-                      : 'ERR'}
-                  </span>
-                </div>
-                {(st.bias_correction_c !== 0 || st.has_diurnal_harmonic) && (
-                  <div className="text-[10px] text-violet-400 tabular-nums mt-0.5">
-                    {st.has_diurnal_harmonic ? '24h~ ' : 'bias '}
-                    {st.bias_correction_c > 0 ? '+' : ''}
-                    {st.bias_correction_c.toFixed(2)}°C
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <section className="glass-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-slate-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+            <span>
+              {lang === 'zh'
+                ? `已实时融合 ${report.active_source_count} 个全球气象源（含 ECMWF AIFS AI 模式）`
+                : `Live fusion of ${report.active_source_count} global sources (incl. ECMWF AIFS AI)`}
+            </span>
+          </div>
+          <button
+            onClick={() => setExperienceMode('pro')}
+            className="text-violet-300 hover:text-violet-200 font-medium cursor-pointer shrink-0"
+          >
+            {lang === 'zh' ? '切换 Pro 查看明细 →' : 'Switch to Pro for details →'}
+          </button>
+        </section>
+      )}
     </div>
   );
 };

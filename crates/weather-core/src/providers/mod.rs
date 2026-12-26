@@ -41,6 +41,7 @@ pub trait WeatherProvider: Send + Sync {
 pub fn build_default_providers() -> Vec<Arc<dyn WeatherProvider>> {
     vec![
         Arc::new(open_meteo::OpenMeteoModelProvider::ecmwf()),
+        Arc::new(open_meteo::OpenMeteoModelProvider::ecmwf_aifs()),
         Arc::new(open_meteo::OpenMeteoModelProvider::gfs()),
         Arc::new(open_meteo::OpenMeteoModelProvider::icon()),
         Arc::new(open_meteo::OpenMeteoModelProvider::jma()),

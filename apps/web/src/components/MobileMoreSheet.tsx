@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ChevronRight, FlaskConical, Languages, Moon, Sun } from 'lucide-react';
+import { Activity, ChevronRight, FlaskConical, Info, Languages, Moon, Sun } from 'lucide-react';
 import { runtimeLabel } from '../lib/platform';
 import type { UnitSystem } from '../lib/types';
 import { useWeatherStore } from '../store/useWeatherStore';
@@ -8,10 +8,22 @@ import { BottomSheet } from './BottomSheet';
 interface Props {
   open: boolean;
   onClose: () => void;
+  onOpenAbout: () => void;
 }
 
-export const MobileMoreSheet: React.FC<Props> = ({ open, onClose }) => {
-  const { activeView, unit, lang, theme, setActiveView, setUnit, setLang, toggleTheme } = useWeatherStore();
+export const MobileMoreSheet: React.FC<Props> = ({ open, onClose, onOpenAbout }) => {
+  const {
+    activeView,
+    unit,
+    lang,
+    theme,
+    experienceMode,
+    setActiveView,
+    setUnit,
+    setLang,
+    toggleTheme,
+    setExperienceMode,
+  } = useWeatherStore();
   const isLight = theme === 'light';
 
   const navTo = (view: 'backtest' | 'telemetry') => {
@@ -81,6 +93,38 @@ export const MobileMoreSheet: React.FC<Props> = ({ open, onClose }) => {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-400">
+              {lang === 'zh' ? '界面视角' : 'View Mode'}
+            </span>
+            <div
+              className={`inline-flex rounded-xl p-0.5 border text-xs ${
+                isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900 border-slate-800'
+              }`}
+            >
+              {(
+                [
+                  ['simple', lang === 'zh' ? '简洁' : 'Simple'],
+                  ['pro', lang === 'zh' ? '专业 Pro' : 'Pro'],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  onClick={() => setExperienceMode(m)}
+                  className={`px-3 py-1 rounded-lg font-medium cursor-pointer ${
+                    experienceMode === m
+                      ? m === 'pro'
+                        ? 'bg-violet-500 text-white'
+                        : 'bg-sky-500 text-white'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-400">
               {lang === 'zh' ? '温度单位' : 'Temperature Unit'}
             </span>
             <div
@@ -143,10 +187,19 @@ export const MobileMoreSheet: React.FC<Props> = ({ open, onClose }) => {
           </div>
         </div>
 
-        {/* Footer Version Badge */}
-        <div className="text-center text-[11px] text-slate-500 pt-1">
-          AetherCast v2.2 · {runtimeLabel()}
-        </div>
+        {/* Footer About & Version Badge */}
+        <button
+          onClick={() => {
+            onClose();
+            onOpenAbout();
+          }}
+          className="w-full flex items-center justify-center gap-1.5 py-2 text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer"
+        >
+          <Info className="w-3.5 h-3.5" />
+          <span>
+            {lang === 'zh' ? '关于与数据源致谢' : 'About & Sources'} · AetherCast v2.3 · {runtimeLabel()}
+          </span>
+        </button>
       </div>
     </BottomSheet>
   );

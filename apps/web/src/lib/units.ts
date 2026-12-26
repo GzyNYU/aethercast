@@ -73,6 +73,7 @@ export function formatLocalShortDate(unixSecs: number, tz: string, lang: Lang): 
 
 export const MODEL_COLORS: Record<string, string> = {
   open_meteo_ecmwf: '#38bdf8',
+  open_meteo_aifs: '#ec4899',
   open_meteo_gfs: '#f59e0b',
   open_meteo_icon: '#a78bfa',
   open_meteo_jma: '#fb7185',

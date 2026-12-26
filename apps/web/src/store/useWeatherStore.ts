@@ -17,6 +17,7 @@ interface WeatherStore {
   unit: UnitSystem;
   lang: Lang;
   theme: 'dark' | 'light';
+  experienceMode: 'simple' | 'pro';
   selectedAuditHour: FusedHourlyPoint | null;
   searchOpen: boolean;
 
@@ -30,6 +31,7 @@ interface WeatherStore {
   setUnit: (unit: UnitSystem) => void;
   setLang: (lang: Lang) => void;
   toggleTheme: () => void;
+  setExperienceMode: (mode: 'simple' | 'pro') => void;
   setSelectedAuditHour: (pt: FusedHourlyPoint | null) => void;
   setSearchOpen: (open: boolean) => void;
 }
@@ -48,6 +50,7 @@ export const useWeatherStore = create<WeatherStore>()(
       unit: 'metric',
       lang: 'zh',
       theme: 'dark',
+      experienceMode: 'simple',
       selectedAuditHour: null,
       searchOpen: false,
 
@@ -194,6 +197,9 @@ export const useWeatherStore = create<WeatherStore>()(
       toggleTheme() {
         set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' }));
       },
+      setExperienceMode(experienceMode) {
+        set({ experienceMode });
+      },
       setSelectedAuditHour(pt) {
         set({ selectedAuditHour: pt });
       },
@@ -207,6 +213,7 @@ export const useWeatherStore = create<WeatherStore>()(
         unit: s.unit,
         lang: s.lang,
         theme: s.theme,
+        experienceMode: s.experienceMode,
         activeCityId: s.activeCityId,
       }),
     }

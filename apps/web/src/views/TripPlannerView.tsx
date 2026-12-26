@@ -365,6 +365,11 @@ export const TripPlannerView: React.FC = () => {
                 <Search className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <input
                   value={searchQuery}
+                  enterKeyHint="search"
+                  autoCorrect="off"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onFocus={() => {
                     if (searchResults.length > 0) setSearchOpen(true);
@@ -449,8 +454,8 @@ export const TripPlannerView: React.FC = () => {
         </div>
 
         {/* Row 2: 7-Day Date Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-400 flex items-center gap-1.5 mr-1">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+          <span className="text-xs text-slate-400 flex items-center gap-1.5 mr-1 shrink-0">
             <Calendar className="w-3.5 h-3.5 text-cyan-400" />
             {lang === 'zh' ? '出行日期' : 'Date'}
           </span>
@@ -461,7 +466,7 @@ export const TripPlannerView: React.FC = () => {
               <button
                 key={dateStr}
                 onClick={() => setTargetDate(dateStr)}
-                className={`px-3 py-1.5 rounded-xl text-xs border transition-all cursor-pointer tabular-nums ${
+                className={`shrink-0 px-3 py-1.5 rounded-xl text-xs border transition-all cursor-pointer tabular-nums ${
                   isActive
                     ? 'bg-sky-500 text-white border-sky-400 font-semibold shadow-sm shadow-sky-500/30'
                     : isLight
@@ -484,8 +489,8 @@ export const TripPlannerView: React.FC = () => {
         </div>
 
         {/* Row 3: 6 Activity Profiles + Time Window */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-700/30">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-slate-700/30">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap w-full lg:w-auto">
             {ACTIVITIES.map((act) => {
               const Icon = act.icon;
               const active = activity === act.id;
@@ -493,7 +498,7 @@ export const TripPlannerView: React.FC = () => {
                 <button
                   key={act.id}
                   onClick={() => setActivity(act.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
                     active
                       ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/60 font-semibold'
                       : isLight
@@ -508,24 +513,26 @@ export const TripPlannerView: React.FC = () => {
             })}
           </div>
 
-          <div
-            className={`inline-flex flex-wrap rounded-xl p-0.5 border text-xs ${
-              isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-950/70 border-slate-800'
-            }`}
-          >
-            {TIME_WINDOWS.map((tw) => (
-              <button
-                key={tw.id}
-                onClick={() => setTimeWindow(tw.id)}
-                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  timeWindow === tw.id
-                    ? 'bg-sky-500 text-white font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {lang === 'zh' ? tw.zh : tw.en}
-              </button>
-            ))}
+          <div className="max-w-full overflow-x-auto pb-0.5">
+            <div
+              className={`inline-flex flex-nowrap rounded-xl p-0.5 border text-xs ${
+                isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-950/70 border-slate-800'
+              }`}
+            >
+              {TIME_WINDOWS.map((tw) => (
+                <button
+                  key={tw.id}
+                  onClick={() => setTimeWindow(tw.id)}
+                  className={`shrink-0 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    timeWindow === tw.id
+                      ? 'bg-sky-500 text-white font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lang === 'zh' ? tw.zh : tw.en}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

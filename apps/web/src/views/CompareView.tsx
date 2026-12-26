@@ -65,7 +65,12 @@ export const CompareView: React.FC = () => {
         borderColor: 'rgba(56,189,248,0.35)',
         textStyle: { color: isLight ? '#0f172a' : '#e2e8f0', fontSize: 12 },
       },
-      legend: { top: 0, textStyle: { color: textColor } },
+      legend: {
+        type: 'scroll',
+        top: 0,
+        textStyle: { color: textColor },
+        pageTextStyle: { color: textColor },
+      },
       grid: { left: 48, right: 20, top: 38, bottom: 32 },
       xAxis: {
         type: 'category',
@@ -213,14 +218,14 @@ export const CompareView: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto pb-1">
         {cities.map((c) => {
           const active = selectedIds.includes(c.id);
           return (
             <button
               key={c.id}
               onClick={() => toggleCity(c.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
                 active ? 'bg-sky-500/20 text-sky-300 border-sky-400/45' : 'glass-card text-slate-400 hover:text-slate-200'
               }`}
             >

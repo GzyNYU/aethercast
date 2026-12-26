@@ -14,6 +14,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { hapticSelection } from '../lib/mobileNative';
 import { isMacDesktopShell, runtimeKind, runtimeLabel } from '../lib/platform';
 import { transport } from '../lib/transport';
 import type { ActiveView } from '../lib/types';
@@ -322,7 +323,10 @@ export const Sidebar: React.FC = () => {
           return (
             <button
               key={item.id}
-              onClick={() => setActiveView(item.id)}
+              onClick={() => {
+                hapticSelection();
+                setActiveView(item.id);
+              }}
               className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] font-medium cursor-pointer ${
                 active ? 'text-sky-400' : 'text-slate-400'
               }`}
@@ -333,7 +337,10 @@ export const Sidebar: React.FC = () => {
           );
         })}
         <button
-          onClick={() => setMoreOpen(true)}
+          onClick={() => {
+            hapticSelection();
+            setMoreOpen(true);
+          }}
           className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] font-medium cursor-pointer ${
             isMoreActive ? 'text-sky-400' : 'text-slate-400'
           }`}

@@ -157,7 +157,10 @@ export const BacktestLabView: React.FC = () => {
     const isLight = theme === 'light';
     const textColor = isLight ? '#334155' : '#94a3b8';
     const hours = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}h`);
-    const models = bt.bias_by_hour.map((r) => r.display_name);
+    const compact = typeof window !== 'undefined' && window.innerWidth < 640;
+    const models = bt.bias_by_hour.map((r) =>
+      compact ? r.display_name.replace(/^Open-Meteo\s+/i, '') : r.display_name
+    );
     const data: [number, number, number][] = [];
     let maxAbs = 1.5;
     bt.bias_by_hour.forEach((row, y) => {
@@ -176,7 +179,7 @@ export const BacktestLabView: React.FC = () => {
           return `${models[m]} @ ${hours[h]}<br/>Bias: <b>${v > 0 ? '+' : ''}${v.toFixed(2)}°C</b>`;
         },
       },
-      grid: { left: 112, right: 24, top: 14, bottom: 52 },
+      grid: { left: compact ? 68 : 112, right: compact ? 12 : 24, top: 14, bottom: 52 },
       xAxis: { type: 'category', data: hours, axisLabel: { color: textColor, fontSize: 10 } },
       yAxis: { type: 'category', data: models, axisLabel: { color: textColor, fontSize: 11 } },
       visualMap: {
@@ -380,7 +383,7 @@ export const BacktestLabView: React.FC = () => {
                   {bt.ablation.improvement_vs_v1_pct.toFixed(1)}%
                 </div>
               </div>
-              <div className="glass-card rounded-xl p-3.5">
+              <div className="glass-card rounded-xl p-3.5 col-span-2 sm:col-span-1">
                 <div className="text-[11px] text-slate-400">
                   {lang === 'zh' ? 'P10–P90 覆盖率 (目标80%)' : 'P10–P90 Coverage'}
                 </div>
@@ -400,11 +403,17 @@ export const BacktestLabView: React.FC = () => {
             <h3 className="font-semibold text-base mb-3">
               {lang === 'zh' ? '多模型准度与概率评分榜 (MAE · RMSE · CRPS · 24h 谐波)' : 'Model Accuracy & Probabilistic Leaderboard'}
             </h3>
-            <table className="w-full text-xs text-left border-collapse">
+            <table className="w-full min-w-[640px] text-xs text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-700/50 text-slate-400">
+                <tr className="border-b border-slate-700/50 text-slate-400 whitespace-nowrap">
                   <th className="py-2.5 pr-3">#</th>
-                  <th className="py-2.5 pr-3">{lang === 'zh' ? '模型 / 策略' : 'Model / Strategy'}</th>
+                  <th
+                    className={`py-2.5 pr-3 sticky left-0 z-10 ${
+                      isLight ? 'bg-white/95' : 'bg-slate-900/95'
+                    }`}
+                  >
+                    {lang === 'zh' ? '模型 / 策略' : 'Model / Strategy'}
+                  </th>
                   <th className="py-2.5 px-2.5 text-right">MAE (°C)</th>
                   <th className="py-2.5 px-2.5 text-right">RMSE (°C)</th>
                   <th className="py-2.5 px-2.5 text-right">CRPS</th>
@@ -414,7 +423,7 @@ export const BacktestLabView: React.FC = () => {
                   <th className="py-2.5 pl-2.5 text-right">{lang === 'zh' ? '权重' : 'W'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 tabular-nums">
+              <tbody className="divide-y divide-slate-800/60 tabular-nums whitespace-nowrap">
                 {bt.leaderboard.map((row, idx) => (
                   <tr
                     key={row.model_id}
@@ -427,7 +436,11 @@ export const BacktestLabView: React.FC = () => {
                     }
                   >
                     <td className="py-2.5 pr-3 text-slate-400">{idx + 1}</td>
-                    <td className="py-2.5 pr-3 font-sans">
+                    <td
+                      className={`py-2.5 pr-3 font-sans sticky left-0 z-10 ${
+                        isLight ? 'bg-white/95' : 'bg-slate-900/95'
+                      }`}
+                    >
                       <span className={row.model_id === 'fusion_v2_huber' ? 'text-sky-300 font-semibold' : ''}>
                         {row.display_name}
                       </span>

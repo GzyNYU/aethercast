@@ -1,0 +1,10 @@
+{
+  "identifier": "mobile",
+  "description": "Mobile-only capabilities (geolocation & haptics)",
+  "platforms": ["iOS", "android"],
+  "windows": ["main"],
+  "permissions": [
+    "geolocation:default",
+    "haptics:default"
+  ]
+}

@@ -19,6 +19,7 @@ import {
 import { SpaghettiChart } from '../components/SpaghettiChart';
 import { WeatherIcon } from '../components/WeatherIcon';
 import { useHorizontalSwipe } from '../lib/gestures';
+import { hapticSelection } from '../lib/mobileNative';
 import {
   cityDisplayName,
   formatLocalShortDate,
@@ -52,11 +53,13 @@ export const CockpitView: React.FC = () => {
   const swipeHandlers = useHorizontalSwipe({
     onLeft: () => {
       if (currentIdx >= 0 && currentIdx < cities.length - 1) {
+        hapticSelection();
         selectCity(cities[currentIdx + 1].id);
       }
     },
     onRight: () => {
       if (currentIdx > 0) {
+        hapticSelection();
         selectCity(cities[currentIdx - 1].id);
       }
     },
@@ -307,7 +310,7 @@ export const CockpitView: React.FC = () => {
           </span>
           <span className="text-[11px] text-slate-500">{lang === 'zh' ? '左右滑动查看更多 →' : 'Scroll horizontally →'}</span>
         </div>
-        <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-proximity">
+        <div className="flex items-stretch gap-2 overflow-x-auto pb-1 pr-6 snap-x snap-proximity [mask-image:linear-gradient(to_right,black_90%,transparent)]">
           {report.hourly.slice(0, 24).map((h, i) => (
             <button
               key={h.timestamp}
@@ -391,7 +394,7 @@ export const CockpitView: React.FC = () => {
                   <div className="col-span-3 flex items-center justify-end gap-2 text-[11px] tabular-nums">
                     <span
                       title={lang === 'zh' ? '最大多源温差极差' : 'Max model temperature spread'}
-                      className={`px-1.5 py-0.5 rounded ${
+                      className={`hidden sm:inline-block px-1.5 py-0.5 rounded ${
                         d.temp_spread_max >= 4.0
                           ? 'bg-amber-500/20 text-amber-300'
                           : 'bg-slate-800/70 text-slate-400'

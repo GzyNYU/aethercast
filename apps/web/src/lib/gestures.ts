@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { hapticLight } from './mobileNative';
 
 export function useSwipeToDismiss(onDismiss: () => void, threshold = 90) {
   const startYRef = useRef<number | null>(null);
@@ -156,6 +157,7 @@ export function usePullToRefresh(onRefresh: () => Promise<void>, enabled: boolea
         refreshingRef.current = true;
         setRefreshing(true);
         setPull(60);
+        hapticLight();
         Promise.resolve(onRefreshRef.current())
           .catch(() => {})
           .finally(() => {

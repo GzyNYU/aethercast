@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, Loader2, LocateFixed, MapPin, Plus, Trash2 } from 'lucide-react';
+import { getCurrentCoordinates, hapticLight } from '../lib/mobileNative';
 import { transport } from '../lib/transport';
 import { cityDisplayName, formatTemp } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
@@ -38,53 +39,41 @@ export const MobileCitiesSheet: React.FC<Props> = ({ open, onClose }) => {
     reorderCities(next.map((c) => c.id));
   };
 
-  const handleLocate = () => {
-    if (!('geolocation' in navigator) || locating) {
-      setLocError(
-        lang === 'zh' ? '当前设备不支持定位功能' : 'Geolocation is not available on this device'
-      );
-      return;
-    }
+  const handleLocate = async () => {
+    if (locating) return;
+    hapticLight();
     setLocating(true);
     setLocError(null);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const { latitude, longitude } = pos.coords;
-          const rep = await transport.fetchPointWeather(
-            latitude,
-            longitude,
-            lang === 'zh' ? '当前定位' : 'Current Location',
-            5
-          );
-          await addAndSelectCity({
-            ...rep.city,
-            id: `gps-${latitude.toFixed(2)}-${longitude.toFixed(2)}`,
-            group_tag: 'GPS',
-          });
-          onClose();
-        } catch (err) {
-          setLocError(err instanceof Error ? err.message : String(err));
-        } finally {
-          setLocating(false);
-        }
-      },
-      (err) => {
-        setLocating(false);
-        if (err.code === 1) {
-          setLocError(
-            lang === 'zh'
-              ? '未授予位置权限，请在系统「设置 → 隐私与安全性 → 定位服务」中开启。'
-              : 'Location permission denied. Enable it in System Settings → Privacy → Location Services.'
-          );
-        } else {
-          setLocError(
-            lang === 'zh' ? '定位失败，请稍后重试或直接搜索城市。' : 'Unable to determine location.'
-          );
-        }
-      },
-      { timeout: 8000, enableHighAccuracy: false }
-    );
+    try {
+      const { latitude, longitude } = await getCurrentCoordinates();
+      const rep = await transport.fetchPointWeather(
+        latitude,
+        longitude,
+        lang === 'zh' ? '当前定位' : 'Current Location',
+        5
+      );
+      await addAndSelectCity({
+        ...rep.city,
+        id: `gps-${latitude.toFixed(2)}-${longitude.toFixed(2)}`,
+        group_tag: 'GPS',
+      });
+      onClose();
+    } catch (err) {
+      const code = (err as { code?: number })?.code;
+      if (code === 1 || (err instanceof Error && err.message === 'PERMISSION_DENIED')) {
+        setLocError(
+          lang === 'zh'
+            ? '未授予位置权限，请在系统「设置 → 隐私与安全性 → 定位服务」中开启。'
+            : 'Location permission denied. Enable it in System Settings → Privacy → Location Services.'
+        );
+      } else {
+        setLocError(
+          lang === 'zh' ? '定位失败，请稍后重试或直接搜索城市。' : 'Unable to determine location.'
+        );
+      }
+    } finally {
+      setLocating(false);
+    }
   };
 
   return (

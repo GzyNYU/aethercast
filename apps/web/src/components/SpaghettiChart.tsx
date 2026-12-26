@@ -244,10 +244,16 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
     }
 
     const dualAxis = metric !== 'temp';
+    const compact = typeof window !== 'undefined' && window.innerWidth < 640;
 
     return {
       animationDuration: 320,
-      grid: { left: 52, right: dualAxis ? 52 : 20, top: 24, bottom: 38 },
+      grid: {
+        left: compact ? 36 : 52,
+        right: compact ? (dualAxis ? 34 : 10) : dualAxis ? 52 : 20,
+        top: 24,
+        bottom: 38,
+      },
       tooltip: {
         trigger: 'axis',
         confine: true,
@@ -381,10 +387,10 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
       </div>
 
       {metric === 'temp' && (
-        <div className="flex flex-wrap items-center gap-1.5 mb-3">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 mb-3 overflow-x-auto pb-1">
           <button
             onClick={() => setShowV1Baseline((v) => !v)}
-            className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
               showV1Baseline
                 ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
                 : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
@@ -396,7 +402,7 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
 
           <button
             onClick={() => setShowConfidenceBand((v) => !v)}
-            className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
               showConfidenceBand
                 ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
                 : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
@@ -406,7 +412,7 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
             P10–P90
           </button>
 
-          <span className="h-3.5 w-px bg-slate-700/60 mx-0.5" />
+          <span className="shrink-0 h-3.5 w-px bg-slate-700/60 mx-0.5" />
 
           {providerList.map((p) => {
             const on = visibleModels[p.id] ?? true;
@@ -415,7 +421,7 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
               <button
                 key={p.id}
                 onClick={() => setVisibleModels((prev) => ({ ...prev, [p.id]: !on }))}
-                className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                className={`shrink-0 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
                   on
                     ? isLight
                       ? 'bg-white border-slate-300 text-slate-700'

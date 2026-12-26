@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import { runtimeKind } from '../lib/platform';
 import { transport } from '../lib/transport';
 import type { CustomAlertRule, ProviderTelemetry } from '../lib/types';
 import { cityDisplayName, MODEL_COLORS } from '../lib/units';
@@ -169,7 +170,7 @@ export const TelemetrySettingsView: React.FC = () => {
       </div>
 
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-semibold shadow-xl flex items-center gap-2">
+        <div className="fixed bottom-24 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-semibold shadow-xl flex items-center gap-2">
           <Check className="w-4 h-4" /> {toast}
         </div>
       )}
@@ -180,7 +181,13 @@ export const TelemetrySettingsView: React.FC = () => {
           <div className="flex items-center gap-2">
             <BellPlus className="w-5 h-5 text-violet-400" />
             <h3 className="font-semibold text-base">
-              {lang === 'zh' ? '自定义气象与分歧预警规则（桌面端每 30 分钟后台巡检）' : 'Custom Alert Rules (30-min Background Patrol)'}
+              {runtimeKind() === 'desktop'
+                ? lang === 'zh'
+                  ? '自定义气象与分歧预警规则（桌面端每 30 分钟后台巡检）'
+                  : 'Custom Alert Rules (30-min Background Patrol)'
+                : lang === 'zh'
+                ? '自定义气象与分歧预警规则（打开或切回前台时自动检测）'
+                : 'Custom Alert Rules (Checked on App Open / Resume)'}
             </h3>
           </div>
           <span className="text-xs text-slate-400">{rules.length} {lang === 'zh' ? '条规则' : 'rules'}</span>
@@ -324,7 +331,7 @@ export const TelemetrySettingsView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-950/35 rounded-xl p-2.5 text-[11px] tabular-nums">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center bg-slate-950/35 rounded-xl p-2.5 text-[11px] tabular-nums">
                 <div>
                   <div className="text-slate-400">{lang === 'zh' ? '成功/错' : 'OK/Err'}</div>
                   <div className="font-semibold mt-0.5">

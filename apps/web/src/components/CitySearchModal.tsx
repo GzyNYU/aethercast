@@ -122,7 +122,12 @@ export const CitySearchModal: React.FC = () => {
           <Search className="w-5 h-5 text-sky-400 shrink-0" />
           <input
             autoFocus
+            enterKeyHint="search"
+            autoCorrect="off"
             value={query}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               lang === 'zh'

@@ -1,0 +1,13 @@
+target/
+node_modules/
+dist/
+apps/web/dist/
+release/
+apps/desktop/src-tauri/gen/schemas/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.local
+.DS_Store
+apps/desktop/src-tauri/target/

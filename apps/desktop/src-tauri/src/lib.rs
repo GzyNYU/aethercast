@@ -1,0 +1,384 @@
+use std::sync::Arc;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+use weather_core::types::{
+    BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
+    ProviderTelemetry, RadarFrames, SnapshotVerificationReport, TripPlanReport, TripPlanRequest,
+};
+use weather_core::WeatherEngine;
+
+type EngineState = Arc<WeatherEngine>;
+
+fn format_tray_temp(temp_c: f64, unit: &str) -> String {
+    match unit {
+        "imperial" => format!("{:.1}°F", temp_c * 9.0 / 5.0 + 32.0),
+        "scientific" => format!("{:.1}K", temp_c + 273.15),
+        _ => format!("{:.1}°C", temp_c),
+    }
+}
+
+fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, lang: &str) {
+    if let Some(tray) = app.tray_by_id("aethercast-tray") {
+        let city_label = if lang == "zh" {
+            report.city.local_name.as_deref().unwrap_or(&report.city.name)
+        } else {
+            &report.city.name
+        };
+        let t_str = format_tray_temp(report.current.temp_c, unit);
+        let title = format!("{} {}", city_label, t_str);
+        let _ = tray.set_title(Some(&title));
+
+        let tooltip = if lang == "zh" {
+            format!(
+                "AetherCast · {} {} {} (共识度 {:.0}%)",
+                city_label, report.current.condition.label_zh, t_str, report.current.consensus_score
+            )
+        } else {
+            format!(
+                "AetherCast · {} {} {} (Consensus {:.0}%)",
+                city_label, report.current.condition.label_en, t_str, report.current.consensus_score
+            )
+        };
+        let _ = tray.set_tooltip(Some(&tooltip));
+    }
+}
+
+#[tauri::command]
+fn list_cities(engine: State<'_, EngineState>) -> Result<Vec<City>, String> {
+    engine.list_cities().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_city(engine: State<'_, EngineState>, city: City) -> Result<Vec<City>, String> {
+    engine.add_city(city).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reorder_cities(
+    engine: State<'_, EngineState>,
+    ordered_ids: Vec<String>,
+) -> Result<Vec<City>, String> {
+    engine.reorder_cities(&ordered_ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_city(engine: State<'_, EngineState>, city_id: String) -> Result<Vec<City>, String> {
+    engine.remove_city(&city_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn search_cities(
+    engine: State<'_, EngineState>,
+    query: String,
+    lang: String,
+) -> Result<Vec<City>, String> {
+    engine
+        .search_cities(&query, &lang)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_city_weather(
+    app: AppHandle,
+    engine: State<'_, EngineState>,
+    city_id: String,
+    days: u8,
+    refresh: bool,
+    unit: Option<String>,
+    lang: Option<String>,
+) -> Result<FusedWeatherReport, String> {
+    let city = engine
+        .storage
+        .get_city(&city_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("City not found: {}", city_id))?;
+
+    let app_clone = app.clone();
+    let report = engine
+        .fetch_fused_weather(
+            &city,
+            days,
+            refresh,
+            Some(move |partial: FusedWeatherReport| {
+                let _ = app_clone.emit("weather-fusion-progress", &partial);
+            }),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let unit_str = unit.as_deref().unwrap_or("metric");
+    let lang_str = lang.as_deref().unwrap_or("zh");
+    update_tray_label(&app, &report, unit_str, lang_str);
+
+    if let Some(alert) = report.alerts.first() {
+        let _ = app
+            .notification()
+            .builder()
+            .title(format!("AetherCast 气象预警 · {}", report.city.name))
+            .body(&alert.headline)
+            .show();
+    } else if let Some(ca) = report.custom_alerts.first() {
+        let _ = app
+            .notification()
+            .builder()
+            .title(format!("AetherCast 自定义预警 · {}", report.city.name))
+            .body(if lang_str == "zh" { &ca.message_zh } else { &ca.message_en })
+            .show();
+    }
+
+    Ok(report)
+}
+
+#[tauri::command]
+async fn fetch_point_weather(
+    engine: State<'_, EngineState>,
+    lat: f64,
+    lon: f64,
+    name: Option<String>,
+    days: u8,
+) -> Result<FusedWeatherReport, String> {
+    engine
+        .fetch_point_weather(lat, lon, name, days)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn compare_cities(
+    engine: State<'_, EngineState>,
+    city_ids: Vec<String>,
+    days: u8,
+) -> Result<Vec<FusedWeatherReport>, String> {
+    engine
+        .compare_cities(&city_ids, days)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_radar_frames(engine: State<'_, EngineState>) -> Result<RadarFrames, String> {
+    engine.get_radar_frames().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn run_backtest(
+    engine: State<'_, EngineState>,
+    city_id: String,
+    days: u8,
+) -> Result<BacktestReport, String> {
+    engine
+        .run_backtest(&city_id, days)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reset_city_priors(engine: State<'_, EngineState>, city_id: String) -> Result<(), String> {
+    engine.reset_city_priors(&city_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn verify_city_snapshots(
+    engine: State<'_, EngineState>,
+    city_id: String,
+) -> Result<SnapshotVerificationReport, String> {
+    engine
+        .verify_city_snapshots(&city_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn plan_trip(
+    engine: State<'_, EngineState>,
+    req: TripPlanRequest,
+) -> Result<TripPlanReport, String> {
+    engine.plan_trip(req).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_telemetry(engine: State<'_, EngineState>) -> Result<Vec<ProviderTelemetry>, String> {
+    engine.get_telemetry().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_provider_config(
+    engine: State<'_, EngineState>,
+    upd: ProviderConfigUpdate,
+) -> Result<Vec<ProviderTelemetry>, String> {
+    engine
+        .update_provider_config(upd)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_cache(engine: State<'_, EngineState>) {
+    engine.clear_all_caches();
+}
+
+#[tauri::command]
+fn list_alert_rules(
+    engine: State<'_, EngineState>,
+    city_id: Option<String>,
+) -> Result<Vec<CustomAlertRule>, String> {
+    engine
+        .list_alert_rules(city_id.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn upsert_alert_rule(
+    engine: State<'_, EngineState>,
+    rule: CustomAlertRule,
+) -> Result<Vec<CustomAlertRule>, String> {
+    engine.upsert_alert_rule(rule).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_alert_rule(
+    engine: State<'_, EngineState>,
+    id: String,
+) -> Result<Vec<CustomAlertRule>, String> {
+    engine.delete_alert_rule(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn send_native_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(&title)
+        .body(&body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tracing_subscriber::fmt::init();
+    let engine = Arc::new(
+        WeatherEngine::new_default().expect("Failed to initialize AetherCast WeatherEngine"),
+    );
+    let bg_engine = engine.clone();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let visible = w.is_visible().unwrap_or(false);
+                            if visible && w.is_focused().unwrap_or(false) {
+                                let _ = w.hide();
+                            } else {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    }
+                })
+                .build(),
+        )
+        .manage(engine)
+        .setup(move |app| {
+            // Register Cmd+Shift+W (macOS) / Ctrl+Shift+W global summon shortcut
+            let summon_shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyW);
+            let _ = app.global_shortcut().register(summon_shortcut);
+
+            let show_item = MenuItem::with_id(app, "show", "打开 / 隐藏 AetherCast (⌘⇧W)", true, None::<&str>)?;
+            let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新融合预报", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 AetherCast", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
+                .menu(&menu)
+                .tooltip("AetherCast · Weather Visualizer v2.2")
+                .title("AetherCast")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "refresh" => {
+                        let _ = app.emit("tray-refresh-requested", ());
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
+
+            // Background 30-minute silent custom alert patrol & tray refresher
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut interval = tokio::time::interval(std::time::Duration::from_secs(1800));
+                interval.tick().await; // skip immediate tick at launch
+                loop {
+                    interval.tick().await;
+                    let hits = bg_engine.patrol_custom_alerts().await;
+                    for (city, ca) in hits.into_iter().take(2) {
+                        let cname = city.local_name.as_deref().unwrap_or(&city.name);
+                        let _ = handle
+                            .notification()
+                            .builder()
+                            .title(format!("AetherCast 巡检预警 · {}", cname))
+                            .body(&ca.message_zh)
+                            .show();
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_cities,
+            add_city,
+            reorder_cities,
+            remove_city,
+            search_cities,
+            fetch_city_weather,
+            fetch_point_weather,
+            compare_cities,
+            get_radar_frames,
+            run_backtest,
+            reset_city_priors,
+            verify_city_snapshots,
+            plan_trip,
+            get_telemetry,
+            update_provider_config,
+            clear_cache,
+            list_alert_rules,
+            upsert_alert_rule,
+            delete_alert_rule,
+            send_native_notification
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running AetherCast desktop application");
+}

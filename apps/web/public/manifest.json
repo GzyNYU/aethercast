@@ -1,0 +1,24 @@
+{
+  "name": "AetherCast — Weather Visualizer v2.2",
+  "short_name": "AetherCast",
+  "description": "Multi-source meteorological data fusion, causal backtesting & interactive radar platform",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060b16",
+  "theme_color": "#060b16",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

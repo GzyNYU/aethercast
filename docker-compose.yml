@@ -1,0 +1,12 @@
+services:
+  aethercast:
+    build: .
+    container_name: aethercast-weather-v2
+    ports:
+      - "8787:8787"
+    volumes:
+      - aethercast_data:/data
+    restart: unless-stopped
+
+volumes:
+  aethercast_data:

@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@layer base {
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Inter", "Segoe UI", Roboto, sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+/* Dynamic atmospheric backdrops */
+.sky-clear-day {
+  background: radial-gradient(1200px 620px at 78% -10%, rgba(56, 189, 248, 0.24), transparent 60%),
+              radial-gradient(900px 520px at 18% 0%, rgba(251, 191, 36, 0.14), transparent 55%),
+              linear-gradient(180deg, #071122 0%, #050a14 100%);
+}
+.sky-clear-night {
+  background: radial-gradient(1100px 600px at 80% -15%, rgba(99, 102, 241, 0.22), transparent 60%),
+              radial-gradient(800px 500px at 12% 10%, rgba(14, 165, 233, 0.13), transparent 55%),
+              linear-gradient(180deg, #050915 0%, #040710 100%);
+}
+.sky-rain {
+  background: radial-gradient(1000px 580px at 70% -10%, rgba(20, 184, 166, 0.22), transparent 60%),
+              radial-gradient(900px 500px at 15% 10%, rgba(59, 130, 246, 0.16), transparent 60%),
+              linear-gradient(180deg, #06131c 0%, #050a13 100%);
+}
+.sky-snow {
+  background: radial-gradient(1100px 600px at 75% -10%, rgba(186, 230, 253, 0.22), transparent 60%),
+              radial-gradient(800px 500px at 20% 5%, rgba(148, 163, 184, 0.16), transparent 55%),
+              linear-gradient(180deg, #0b1628 0%, #060b16 100%);
+}
+.sky-storm {
+  background: radial-gradient(1000px 600px at 75% -10%, rgba(168, 85, 247, 0.22), transparent 60%),
+              radial-gradient(800px 500px at 20% 0%, rgba(245, 158, 11, 0.15), transparent 55%),
+              linear-gradient(180deg, #0d0a1f 0%, #050711 100%);
+}
+.sky-light {
+  background: radial-gradient(1200px 600px at 82% -10%, rgba(56, 189, 248, 0.20), transparent 60%),
+              radial-gradient(900px 500px at 15% 0%, rgba(251, 191, 36, 0.14), transparent 55%),
+              linear-gradient(180deg, #eef4fb 0%, #e4edf8 100%);
+}
+
+/* Glass panels */
+.glass-panel {
+  background: rgba(13, 21, 38, 0.68);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+.light-mode .glass-panel {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: 0 6px 24px -8px rgba(15, 23, 42, 0.08);
+}
+
+.glass-card {
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+.light-mode .glass-card {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.maplibregl-popup-content {
+  background: rgba(10, 17, 32, 0.92) !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(56, 189, 248, 0.35) !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  backdrop-filter: blur(12px);
+}
+.maplibregl-popup-tip {
+  border-top-color: rgba(10, 17, 32, 0.92) !important;
+}

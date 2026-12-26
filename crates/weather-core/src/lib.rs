@@ -1,0 +1,494 @@
+pub mod backtest;
+pub mod fusion;
+pub mod orchestrator;
+pub mod physics;
+pub mod planner;
+pub mod providers;
+pub mod resilience;
+pub mod storage;
+pub mod types;
+
+pub use orchestrator::WeatherEngine;
+
+#[cfg(test)]
+mod tests {
+    use crate::backtest::{evaluate_dataset, fit_diurnal_harmonic};
+    use crate::fusion::{
+        align_provider_to_grid, collinearity_discount, empirical_crps, evaluate_custom_rules,
+        fuse_forecasts, fuse_wind_vectors, mad_z_scores, median, weighted_huber,
+    };
+    use crate::physics::{dew_point_c, feels_like_c, lapse_rate_adjust, pchip_interpolate, wet_bulb_c};
+    use crate::planner::build_trip_plan;
+    use crate::providers::open_meteo::{
+        parse_model_from_open_meteo, HistoricalDataset, HistoricalModelSeries, OpenMeteoModelProvider,
+        OpenMeteoResponse,
+    };
+    use crate::providers::WeatherProvider;
+    use crate::resilience::{CircuitState, ProviderHealth};
+    use crate::types::{
+        mask_secret, CanonicalCondition, City, CustomAlertRule, FusedWeatherReport,
+        HourlyDataPoint, ProviderForecast, SourcePrior, TripPlanRequest, WeatherCategory,
+    };
+    use chrono::Utc;
+    use std::collections::HashMap;
+
+    fn sample_city(elev_m: f64) -> City {
+        City {
+            id: "test-city".to_string(),
+            name: "Lhasa".to_string(),
+            local_name: Some("拉萨".to_string()),
+            country: "China".to_string(),
+            country_code: "CN".to_string(),
+            admin1: Some("Tibet".to_string()),
+            lat: 29.6525,
+            lon: 91.1721,
+            elevation_m: elev_m,
+            timezone: "Asia/Shanghai".to_string(),
+            group_tag: "Test".to_string(),
+            sort_order: 0,
+        }
+    }
+
+    #[test]
+    fn test_elevation_lapse_rate_adjustment() {
+        let (adj, applied) = lapse_rate_adjust(20.0, Some(2650.0), 3650.0);
+        assert!(applied);
+        assert!((adj - 13.5).abs() < 1e-6);
+
+        let (adj2, applied2) = lapse_rate_adjust(20.0, Some(40.0), 50.0);
+        assert!(!applied2);
+        assert!((adj2 - 20.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_thermodynamics_bounds() {
+        let td = dew_point_c(25.0, 60.0);
+        assert!(td < 25.0 && td > 15.0);
+        let tw = wet_bulb_c(30.0, 70.0);
+        assert!(tw < 30.0 && tw > 24.0);
+        let wc = feels_like_c(-5.0, 50.0, 8.0);
+        assert!(wc < -5.0);
+        let hi = feels_like_c(34.0, 75.0, 1.0);
+        assert!(hi > 38.0);
+    }
+
+    #[test]
+    fn test_pchip_monotonicity_no_overshoot() {
+        let xs = [0.0, 3.0, 6.0, 9.0];
+        let ys = [10.0, 10.0, 20.0, 20.0];
+        let targets = [1.0, 2.0, 4.0, 5.0, 7.0, 8.0];
+        let out = pchip_interpolate(&xs, &ys, &targets);
+        for v in &out {
+            assert!(*v >= 10.0 - 1e-6 && *v <= 20.0 + 1e-6, "overshoot detected: {}", v);
+        }
+        assert!(out[2] > 10.0 && out[2] < out[3] && out[3] < 20.0);
+    }
+
+    #[test]
+    fn test_wind_vector_wraparound_359_and_1_deg() {
+        let (speed, dir, consensus) = fuse_wind_vectors(&[(5.0, 359.0, 1.0), (5.0, 1.0, 1.0)]);
+        assert!((speed - 5.0).abs() < 0.1);
+        assert!(dir < 2.0 || dir > 358.0, "Expected North (~0°), got {}°", dir);
+        assert!(consensus > 0.99);
+
+        let (_, _, low_r) = fuse_wind_vectors(&[(5.0, 90.0, 1.0), (5.0, 270.0, 1.0)]);
+        assert!(low_r < 0.05);
+    }
+
+    #[test]
+    fn test_wind_vector_pchip_interpolation_across_3h_gap() {
+        let base_t = 1_760_000_000_i64;
+        let t0 = (base_t / 3600) * 3600;
+        let pf = ProviderForecast {
+            provider_id: "met_norway".into(),
+            provider_name: "MET".into(),
+            tier: "free_official".into(),
+            fetched_at_utc: t0,
+            latency_ms: 50,
+            grid_elevation_m: None,
+            timezone: None,
+            hourly: vec![
+                HourlyDataPoint {
+                    timestamp: t0,
+                    temp_c: Some(10.0),
+                    humidity_pct: None,
+                    pressure_hpa: None,
+                    wind_speed_ms: Some(6.0),
+                    wind_dir_deg: Some(350.0),
+                    precip_mm: None,
+                    precip_prob_pct: None,
+                    uv_index: None,
+                    cloud_cover_pct: None,
+                    condition: None,
+                },
+                HourlyDataPoint {
+                    timestamp: t0 + 3 * 3600,
+                    temp_c: Some(13.0),
+                    humidity_pct: None,
+                    pressure_hpa: None,
+                    wind_speed_ms: Some(6.0),
+                    wind_dir_deg: Some(10.0),
+                    precip_mm: None,
+                    precip_prob_pct: None,
+                    uv_index: None,
+                    cloud_cover_pct: None,
+                    condition: None,
+                },
+            ],
+            alerts: vec![],
+            from_cache: false,
+            stale: false,
+            raw_sample: None,
+        };
+        let grid = vec![t0, t0 + 3600, t0 + 2 * 3600, t0 + 3 * 3600];
+        let aligned = align_provider_to_grid(&pf, &grid);
+        assert_eq!(aligned.len(), 4);
+        // Intermediate wind directions between 350° and 10° must stay near North (350..360 or 0..10), NEVER 180°!
+        for pt in &aligned {
+            let d = pt.wind_dir_deg.unwrap();
+            assert!(d >= 349.0 || d <= 11.0, "Wraparound failed in PCHIP wind interpolation: {}°", d);
+        }
+    }
+
+    #[test]
+    fn test_mad_outlier_and_huber_robustness_under_corrupt_source() {
+        let vals = [19.8, 20.1, 20.0, 20.3, 19.9, 55.0];
+        let weights = [1.0; 6];
+        let zs = mad_z_scores(&vals, 0.35);
+        assert!(zs[5].abs() > 3.5);
+
+        let mut adj_w = weights;
+        adj_w[5] *= 0.1;
+        let (fused, _) = weighted_huber(&vals, &adj_w, 1.5);
+        assert!((fused - 20.05).abs() < 0.3);
+    }
+
+    #[test]
+    fn test_honest_v1_baseline_uncontaminated_by_v2_bias_calibration() {
+        let city = sample_city(50.0);
+        let now_h = (Utc::now().timestamp() / 3600) * 3600;
+        let make_pf = |id: &str, temp: f64| ProviderForecast {
+            provider_id: id.into(),
+            provider_name: id.into(),
+            tier: "free_nwp".into(),
+            fetched_at_utc: now_h,
+            latency_ms: 80,
+            grid_elevation_m: Some(50.0),
+            timezone: Some("Asia/Shanghai".into()),
+            hourly: vec![HourlyDataPoint {
+                timestamp: now_h,
+                temp_c: Some(temp),
+                humidity_pct: Some(50.0),
+                pressure_hpa: Some(1013.0),
+                wind_speed_ms: Some(2.0),
+                wind_dir_deg: Some(180.0),
+                precip_mm: Some(0.0),
+                precip_prob_pct: Some(0.0),
+                uv_index: Some(1.0),
+                cloud_cover_pct: Some(10.0),
+                condition: Some(CanonicalCondition::new(WeatherCategory::Clear, 1, true)),
+            }],
+            alerts: vec![],
+            from_cache: false,
+            stale: false,
+            raw_sample: None,
+        };
+        let pfs = vec![make_pf("m1", 23.0), make_pf("m2", 23.0), make_pf("m3", 23.0)];
+        let mut priors = HashMap::new();
+        for id in ["m1", "m2", "m3"] {
+            priors.insert(
+                id.to_string(),
+                SourcePrior {
+                    weight: 1.0,
+                    bias_c: 3.0,
+                    harmonic_b0: 3.0,
+                    harmonic_b1_cos: 0.0,
+                    harmonic_b2_sin: 0.0,
+                    has_harmonic: true,
+                    conformal_scale: 1.0,
+                    mae_temp_c: Some(1.0),
+                    sample_count: 50,
+                    is_learned: true,
+                },
+            );
+        }
+        let res = fuse_forecasts(&city, &pfs, &priors, 1);
+        let p0 = &res.hourly[0];
+        // Honest v1 median MUST stay at raw 23.0°C while v2 applies bias calibration (~20.6°C)!
+        assert!((p0.temp_baseline_median - 23.0).abs() < 1e-6);
+        assert!(p0.temp_c < 21.0);
+    }
+
+    #[test]
+    fn test_diurnal_harmonic_recovers_zero_mean_day_night_bias() {
+        // Model is +2°C warm at midnight (h=0) and -2°C cold at noon (h=12) => daily mean = 0!
+        let samples: Vec<(f64, f64)> = (0..72)
+            .map(|i| {
+                let h = (i % 24) as f64;
+                let bias = 2.0 * (2.0 * std::f64::consts::PI * h / 24.0).cos();
+                (h, bias)
+            })
+            .collect();
+        let (b0, b1, b2) = fit_diurnal_harmonic(&samples);
+        assert!(b0.abs() < 0.15, "mean offset should be ~0, got {}", b0);
+        assert!(b1 > 1.7, "cosine amplitude should recover ~2.0, got {}", b1);
+        assert!(b2.abs() < 0.15, "sine component should be ~0, got {}", b2);
+    }
+
+    #[test]
+    fn test_collinearity_discount_and_crps() {
+        let active = ["open_meteo_ecmwf", "met_norway", "open_meteo_gfs"];
+        // Beijing (non-Nordic): MET Norway gets discounted to avoid ECMWF double counting
+        assert!(collinearity_discount("met_norway", &active, 39.9, 116.4) < 0.85);
+        // Oslo (Nordic MEPS): no discount
+        assert_eq!(collinearity_discount("met_norway", &active, 59.9, 10.7), 1.0);
+
+        // CRPS of sharp accurate ensemble < CRPS of biased ensemble
+        let good = empirical_crps(&[19.8, 20.0, 20.2], 20.0);
+        let bad = empirical_crps(&[24.8, 25.0, 25.2], 20.0);
+        assert!(good < 0.2 && bad > 4.5);
+    }
+
+    #[test]
+    fn test_open_meteo_5in1_batch_fixture_parser() {
+        let fixture = serde_json::json!({
+            "elevation": 49.0,
+            "timezone": "Asia/Shanghai",
+            "hourly": {
+                "time": [1760000000, 1760003600],
+                "temperature_2m_ecmwf_ifs025": [-5.2, -4.8],
+                "temperature_2m_gfs_seamless": [-3.1, -2.9],
+                "relative_humidity_2m_ecmwf_ifs025": [40.0, 42.0],
+                "wind_speed_10m_ecmwf_ifs025": [3.5, 4.0],
+                "wind_direction_10m_ecmwf_ifs025": [310.0, 315.0],
+                "weather_code_ecmwf_ifs025": [0, 1]
+            }
+        });
+        let parsed: OpenMeteoResponse = serde_json::from_value(fixture).unwrap();
+        let city = sample_city(49.0);
+        let ecmwf = OpenMeteoModelProvider::ecmwf();
+        let gfs = OpenMeteoModelProvider::gfs();
+
+        let pf_e = parse_model_from_open_meteo(&parsed, &city, &ecmwf.meta(), "ecmwf_ifs025", 120, true).unwrap();
+        let pf_g = parse_model_from_open_meteo(&parsed, &city, &gfs.meta(), "gfs_seamless", 120, true).unwrap();
+        assert_eq!(pf_e.hourly.len(), 2);
+        assert_eq!(pf_e.hourly[0].temp_c, Some(-5.2));
+        assert_eq!(pf_g.hourly[0].temp_c, Some(-3.1));
+    }
+
+    #[test]
+    fn test_full_fusion_hazard_preservation_and_chaos_resilience() {
+        let city = sample_city(50.0);
+        let now_h = (Utc::now().timestamp() / 3600) * 3600;
+        let make_pf = |id: &str, temp: f64, cat: WeatherCategory| ProviderForecast {
+            provider_id: id.to_string(),
+            provider_name: id.to_string(),
+            tier: "free_nwp".to_string(),
+            fetched_at_utc: now_h,
+            latency_ms: 120,
+            grid_elevation_m: Some(50.0),
+            timezone: Some("Asia/Shanghai".to_string()),
+            hourly: vec![HourlyDataPoint {
+                timestamp: now_h,
+                temp_c: Some(temp),
+                humidity_pct: Some(60.0),
+                pressure_hpa: Some(1012.0),
+                wind_speed_ms: Some(4.0),
+                wind_dir_deg: Some(358.0),
+                precip_mm: Some(2.0),
+                precip_prob_pct: Some(70.0),
+                uv_index: Some(3.0),
+                cloud_cover_pct: Some(65.0),
+                condition: Some(CanonicalCondition::new(cat, 3, true)),
+            }],
+            alerts: vec![],
+            from_cache: false,
+            stale: false,
+            raw_sample: None,
+        };
+
+        let pfs = vec![
+            make_pf("m1", -12.0, WeatherCategory::Cloudy),
+            make_pf("m2", -11.6, WeatherCategory::Cloudy),
+            make_pf("m3", -12.2, WeatherCategory::Cloudy),
+            make_pf("m4", -11.9, WeatherCategory::Thunderstorm),
+            make_pf("m5", -11.8, WeatherCategory::Thunderstorm),
+            make_pf("m_corrupt", 999.0, WeatherCategory::Clear),
+        ];
+
+        let res = fuse_forecasts(&city, &pfs, &HashMap::new(), 1);
+        let p0 = &res.hourly[0];
+        assert_eq!(p0.active_sources, 5);
+        assert!((p0.temp_c - (-11.9)).abs() < 0.3);
+        assert!(p0.temp_p10 <= p0.temp_c && p0.temp_c <= p0.temp_p90);
+        assert!(p0.hazard_preserved);
+        assert_eq!(p0.condition.category, WeatherCategory::Thunderstorm);
+
+        // Custom alert rule test: temp below -10°C should trigger!
+        let rules = vec![CustomAlertRule {
+            id: "r1".into(),
+            city_id: city.id.clone(),
+            metric: "temp_below".into(),
+            threshold: -10.0,
+            enabled: true,
+            label: "低温预警".into(),
+        }];
+        let hits = evaluate_custom_rules(&rules, &res.hourly, None);
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn test_circuit_breaker_and_quota_enforcement() {
+        let mut h = ProviderHealth::default();
+        assert_eq!(h.state, CircuitState::Closed);
+        assert!(h.allow_request_with_quota(2));
+        h.record_failure("timeout 1".into());
+        h.record_failure("timeout 2".into());
+        // Daily quota = 2 now exhausted -> blocked even before breaker opens!
+        assert!(!h.allow_request_with_quota(2));
+
+        // Unlimited quota -> 3rd failure opens breaker
+        h.record_failure("timeout 3".into());
+        assert_eq!(h.state, CircuitState::Open);
+        assert!(!h.allow_request());
+        h.cooldown = std::time::Duration::from_millis(0);
+        assert!(h.allow_request());
+        assert_eq!(h.state, CircuitState::HalfOpen);
+        h.record_success(85, None);
+        assert_eq!(h.state, CircuitState::Closed);
+    }
+
+    #[test]
+    fn test_causal_backtest_with_diurnal_harmonics_and_conformal_coverage() {
+        let city = sample_city(50.0);
+        let n = 144usize;
+        let base_ts = 1_760_000_000_i64;
+        let timestamps: Vec<i64> = (0..n).map(|i| base_ts + (i as i64) * 3600).collect();
+        let truth_temp: Vec<Option<f64>> = (0..n)
+            .map(|i| Some(15.0 + 6.0 * ((i as f64) * std::f64::consts::PI / 12.0).sin()))
+            .collect();
+        let truth_precip = vec![Some(0.0); n];
+        let truth_wind = vec![Some(3.0); n];
+
+        let m_a: Vec<Option<f64>> = truth_temp
+            .iter()
+            .enumerate()
+            .map(|(i, t)| t.map(|v| v + if i % 2 == 0 { 0.2 } else { -0.2 }))
+            .collect();
+        let m_b: Vec<Option<f64>> = truth_temp
+            .iter()
+            .enumerate()
+            .map(|(i, t)| t.map(|v| v + 2.5 + 1.5 * ((i as f64) * std::f64::consts::PI / 12.0).cos()))
+            .collect();
+        let m_c: Vec<Option<f64>> = truth_temp.iter().map(|t| t.map(|v| v + 2.8)).collect();
+
+        let ds = HistoricalDataset {
+            timestamps,
+            truth_temp,
+            truth_precip: truth_precip.clone(),
+            truth_wind: truth_wind.clone(),
+            model_series: vec![
+                HistoricalModelSeries {
+                    model_id: "model_a".into(),
+                    display_name: "Model A".into(),
+                    temp_c: m_a,
+                    precip_mm: truth_precip.clone(),
+                    wind_ms: truth_wind.clone(),
+                },
+                HistoricalModelSeries {
+                    model_id: "model_b".into(),
+                    display_name: "Model B".into(),
+                    temp_c: m_b,
+                    precip_mm: truth_precip.clone(),
+                    wind_ms: truth_wind.clone(),
+                },
+                HistoricalModelSeries {
+                    model_id: "model_c".into(),
+                    display_name: "Model C".into(),
+                    temp_c: m_c,
+                    precip_mm: truth_precip,
+                    wind_ms: truth_wind,
+                },
+            ],
+        };
+
+        let report = evaluate_dataset(&city, "2026-12-10", "2026-12-16", &ds).unwrap();
+        assert!(report.ablation.v2_dynamic_mae < report.ablation.v1_median_mae * 0.5);
+        assert!(report.ablation.v2_crps < report.ablation.v1_crps);
+        assert!(report.ablation.learned_conformal_scale >= 0.75);
+        assert_eq!(median(&[3.0, 1.0, 2.0]), 2.0);
+    }
+
+    #[test]
+    fn test_secret_masking_and_trip_planner_scoring() {
+        assert_eq!(mask_secret("sk-1234567890abcdef"), "sk-••••cdef");
+        assert_eq!(mask_secret("short"), "••••••");
+
+        let city = sample_city(15.0);
+        let now_h = (Utc::now().timestamp() / 3600) * 3600;
+        let hourly_pts: Vec<HourlyDataPoint> = (0..48)
+            .map(|h| HourlyDataPoint {
+                timestamp: now_h + h * 3600,
+                temp_c: Some(2.0 + (h % 24) as f64 * 0.2),
+                humidity_pct: Some(55.0),
+                pressure_hpa: Some(1018.0),
+                wind_speed_ms: Some(8.5),
+                wind_dir_deg: Some(300.0),
+                precip_mm: Some(0.0),
+                precip_prob_pct: Some(10.0),
+                uv_index: Some(2.0),
+                cloud_cover_pct: Some(20.0),
+                condition: Some(CanonicalCondition::new(WeatherCategory::Clear, 1, true)),
+            })
+            .collect();
+        let pf = ProviderForecast {
+            provider_id: "open_meteo_ecmwf".into(),
+            provider_name: "ECMWF".into(),
+            tier: "free_nwp".into(),
+            fetched_at_utc: now_h,
+            latency_ms: 90,
+            grid_elevation_m: Some(15.0),
+            timezone: Some("Asia/Shanghai".into()),
+            hourly: hourly_pts,
+            alerts: vec![],
+            from_cache: false,
+            stale: false,
+            raw_sample: None,
+        };
+        let fusion = fuse_forecasts(&city, &[pf], &HashMap::new(), 2);
+        let report = FusedWeatherReport {
+            city: city.clone(),
+            fetched_at_utc: now_h,
+            is_partial: false,
+            active_source_count: 1,
+            total_enabled_sources: 1,
+            used_offline_fallback: false,
+            has_learned_priors: false,
+            current: fusion.hourly[0].clone(),
+            hourly: fusion.hourly,
+            daily: fusion.daily.clone(),
+            aqi: None,
+            alerts: vec![],
+            custom_alerts: vec![],
+            divergence_alerts: vec![],
+            provider_statuses: vec![],
+            metar_observation: None,
+        };
+        let target_date = report.daily.get(1).map(|d| d.date.clone()).unwrap_or_default();
+        let plan = build_trip_plan(
+            &report,
+            &TripPlanRequest {
+                city_id: Some(city.id.clone()),
+                custom_city: None,
+                target_date: target_date.clone(),
+                activity: "city_walk".into(),
+                time_window: "daytime".into(),
+            },
+        );
+        assert_eq!(plan.target_date, target_date);
+        assert!(!plan.hourly_slots.is_empty());
+        assert!(!plan.packing_checklist.is_empty());
+        // Gusty 8.5 m/s wind should flag breeze risk!
+        assert!(plan.risk_flags.iter().any(|r| r.title_en.contains("Gusty")));
+    }
+}

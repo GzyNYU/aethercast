@@ -1,0 +1,620 @@
+use crate::physics::{aqi_category, from_wmo_code, is_daytime_utc};
+use crate::providers::{FetchContext, ProviderMeta, WeatherProvider};
+use crate::types::{
+    AirQualitySnapshot, City, HourlyAqi, HourlyDataPoint, PollenSnapshot, ProviderForecast,
+};
+use anyhow::{anyhow, Context, Result};
+use async_trait::async_trait;
+use chrono::Utc;
+use reqwest::Client;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::Instant;
+
+pub struct OpenMeteoModelProvider {
+    pub meta: ProviderMeta,
+    pub model_param: &'static str,
+}
+
+impl OpenMeteoModelProvider {
+    pub fn ecmwf() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_ecmwf",
+                display_name: "ECMWF IFS",
+                description_zh: "欧洲中期天气预报中心高分辨率全球数值模型（全球公认精度标杆，免 Key，支持五合一批量合单）",
+                description_en: "European Centre for Medium-Range Weather Forecasts IFS (global gold standard, zero-key, 5-in-1 batched)",
+                tier: "free_nwp",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.35,
+                daily_quota_limit: 2000,
+            },
+            model_param: "ecmwf_ifs025",
+        }
+    }
+
+    pub fn gfs() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_gfs",
+                display_name: "NOAA GFS",
+                description_zh: "美国国家气象局全球预报系统（长周期预报能力强，免 Key，支持五合一批量合单）",
+                description_en: "NOAA Global Forecast System seamless feed (strong medium/long-range coverage, zero-key)",
+                tier: "free_nwp",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.10,
+                daily_quota_limit: 2000,
+            },
+            model_param: "gfs_seamless",
+        }
+    }
+
+    pub fn icon() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_icon",
+                display_name: "DWD ICON",
+                description_zh: "德国气象局非静力二十面体数值模型（对流与欧洲精细预报强，免 Key，支持五合一批量合单）",
+                description_en: "German Weather Service non-hydrostatic ICON model (strong convective & European skill, zero-key)",
+                tier: "free_nwp",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.15,
+                daily_quota_limit: 2000,
+            },
+            model_param: "icon_seamless",
+        }
+    }
+
+    pub fn jma() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_jma",
+                display_name: "JMA GSM/MSM",
+                description_zh: "日本气象厅数值模型（东亚、中国沿海及西太平洋区域精度突出，免 Key，支持五合一批量合单）",
+                description_en: "Japan Meteorological Agency model (strong East Asia & Pacific skill, zero-key)",
+                tier: "free_nwp",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.05,
+                daily_quota_limit: 2000,
+            },
+            model_param: "jma_seamless",
+        }
+    }
+
+    pub fn gem() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_gem",
+                display_name: "CMC GEM",
+                description_zh: "加拿大气象中心全球环境多尺度模型（北美及中高纬度表现稳健，免 Key，支持五合一批量合单）",
+                description_en: "Canadian Meteorological Centre Global Environmental Multiscale model (zero-key)",
+                tier: "free_nwp",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.00,
+                daily_quota_limit: 2000,
+            },
+            model_param: "gem_seamless",
+        }
+    }
+}
+
+pub fn model_param_for_provider_id(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        "open_meteo_ecmwf" => Some("ecmwf_ifs025"),
+        "open_meteo_gfs" => Some("gfs_seamless"),
+        "open_meteo_icon" => Some("icon_seamless"),
+        "open_meteo_jma" => Some("jma_seamless"),
+        "open_meteo_gem" => Some("gem_seamless"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenMeteoResponse {
+    pub elevation: Option<f64>,
+    pub timezone: Option<String>,
+    pub hourly: Option<HashMap<String, Value>>,
+}
+
+fn extract_f64_series(map: &HashMap<String, Value>, base_key: &str, model: &str) -> Vec<Option<f64>> {
+    let suffixed = format!("{base_key}_{model}");
+    let val = if !model.is_empty() {
+        map.get(&suffixed).or_else(|| map.get(base_key))
+    } else {
+        map.get(base_key)
+    };
+    match val.and_then(|v| v.as_array()) {
+        Some(arr) => arr.iter().map(|x| x.as_f64()).collect(),
+        None => vec![],
+    }
+}
+
+fn extract_i64_series(map: &HashMap<String, Value>, key: &str) -> Vec<i64> {
+    match map.get(key).and_then(|v| v.as_array()) {
+        Some(arr) => arr.iter().filter_map(|x| x.as_i64()).collect(),
+        None => vec![],
+    }
+}
+
+/// Pure parser turning an Open-Meteo response into a ProviderForecast for a specific model_param.
+/// Also directly unit-testable with recorded JSON fixtures!
+pub fn parse_model_from_open_meteo(
+    parsed: &OpenMeteoResponse,
+    city: &City,
+    meta: &ProviderMeta,
+    model_param: &str,
+    latency_ms: u64,
+    batched: bool,
+) -> Result<ProviderForecast> {
+    let hourly_map = parsed
+        .hourly
+        .as_ref()
+        .ok_or_else(|| anyhow!("{} missing hourly object", meta.id))?;
+
+    let times = extract_i64_series(hourly_map, "time");
+    let temps = extract_f64_series(hourly_map, "temperature_2m", model_param);
+    let rhs = extract_f64_series(hourly_map, "relative_humidity_2m", model_param);
+    let precips = extract_f64_series(hourly_map, "precipitation", model_param);
+    let pops = extract_f64_series(hourly_map, "precipitation_probability", model_param);
+    let wcodes = extract_f64_series(hourly_map, "weather_code", model_param);
+    let pressures = extract_f64_series(hourly_map, "surface_pressure", model_param);
+    let winds = extract_f64_series(hourly_map, "wind_speed_10m", model_param);
+    let wdirs = extract_f64_series(hourly_map, "wind_direction_10m", model_param);
+    let uvs = extract_f64_series(hourly_map, "uv_index", model_param);
+    let clouds = extract_f64_series(hourly_map, "cloud_cover", model_param);
+
+    let mut points = Vec::with_capacity(times.len());
+    for (i, &ts) in times.iter().enumerate() {
+        let temp = temps.get(i).copied().flatten();
+        let rh = rhs.get(i).copied().flatten();
+        let precip = precips.get(i).copied().flatten();
+        let pop = pops.get(i).copied().flatten();
+        let wcode = wcodes.get(i).copied().flatten().map(|v| v.round() as i32);
+        let pressure = pressures.get(i).copied().flatten();
+        let wind = winds.get(i).copied().flatten();
+        let wdir = wdirs.get(i).copied().flatten();
+        let uv = uvs.get(i).copied().flatten();
+        let cloud = clouds.get(i).copied().flatten();
+
+        if temp.is_none() && wind.is_none() && precip.is_none() {
+            continue;
+        }
+        let is_day = is_daytime_utc(city.lat, city.lon, ts);
+        let condition = wcode.map(|c| from_wmo_code(c, is_day));
+
+        points.push(HourlyDataPoint {
+            timestamp: ts,
+            temp_c: temp,
+            humidity_pct: rh,
+            pressure_hpa: pressure,
+            wind_speed_ms: wind,
+            wind_dir_deg: wdir,
+            precip_mm: precip,
+            precip_prob_pct: pop,
+            uv_index: uv,
+            cloud_cover_pct: cloud,
+            condition,
+        });
+    }
+
+    let sample = json!({
+        "model": model_param,
+        "batched_5in1": batched,
+        "elevation_m": parsed.elevation,
+        "timezone": parsed.timezone,
+        "points_count": points.len(),
+        "first_point": points.first(),
+    });
+
+    Ok(ProviderForecast {
+        provider_id: meta.id.to_string(),
+        provider_name: meta.display_name.to_string(),
+        tier: meta.tier.to_string(),
+        fetched_at_utc: Utc::now().timestamp(),
+        latency_ms,
+        grid_elevation_m: parsed.elevation,
+        timezone: parsed.timezone.clone(),
+        hourly: points,
+        alerts: vec![],
+        from_cache: false,
+        stale: false,
+        raw_sample: Some(sample),
+    })
+}
+
+/// 5-in-1 Open-Meteo Batch Coalescing Fetcher: fetches multiple NWP models in a SINGLE HTTP request
+/// (cutting Open-Meteo API quota usage by up to 80%) and splits them into independent ProviderForecasts.
+pub async fn fetch_open_meteo_batch(
+    client: &Client,
+    city: &City,
+    forecast_days: u8,
+    targets: &[(ProviderMeta, &'static str)],
+) -> Result<Vec<(ProviderMeta, Result<ProviderForecast>)>> {
+    if targets.is_empty() {
+        return Ok(vec![]);
+    }
+    let start = Instant::now();
+    let days = forecast_days.clamp(1, 10);
+    let models_csv = targets
+        .iter()
+        .map(|(_, m)| *m)
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let url = format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&hourly=temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index,cloud_cover&models={}&wind_speed_unit=ms&precipitation_unit=mm&temperature_unit=celsius&timezone=auto&forecast_days={}&timeformat=unixtime",
+        city.lat, city.lon, models_csv, days
+    );
+
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .context("open_meteo batch HTTP request failed")?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(anyhow!(
+            "open_meteo batch HTTP {}: {}",
+            status,
+            &body[..body.len().min(200)]
+        ));
+    }
+
+    let parsed: OpenMeteoResponse = resp
+        .json()
+        .await
+        .context("open_meteo batch JSON parse failed")?;
+    let latency = start.elapsed().as_millis() as u64;
+    let is_batched = targets.len() > 1;
+
+    let mut out = Vec::with_capacity(targets.len());
+    for (meta, model_param) in targets {
+        let res = parse_model_from_open_meteo(&parsed, city, meta, model_param, latency, is_batched);
+        out.push((meta.clone(), res));
+    }
+    Ok(out)
+}
+
+#[async_trait]
+impl WeatherProvider for OpenMeteoModelProvider {
+    fn meta(&self) -> ProviderMeta {
+        self.meta.clone()
+    }
+
+    async fn fetch(&self, client: &Client, ctx: &FetchContext) -> Result<ProviderForecast> {
+        let mut results = fetch_open_meteo_batch(
+            client,
+            &ctx.city,
+            ctx.forecast_days,
+            &[(self.meta.clone(), self.model_param)],
+        )
+        .await?;
+        results
+            .pop()
+            .ok_or_else(|| anyhow!("Empty batch result"))?
+            .1
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct GeocodingResp {
+    results: Option<Vec<GeocodingItem>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeocodingItem {
+    id: i64,
+    name: String,
+    latitude: f64,
+    longitude: f64,
+    elevation: Option<f64>,
+    country: Option<String>,
+    country_code: Option<String>,
+    admin1: Option<String>,
+    timezone: Option<String>,
+}
+
+pub async fn search_cities(client: &Client, query: &str, lang: &str) -> Result<Vec<City>> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(vec![]);
+    }
+    let language = if lang.starts_with("zh") { "zh" } else { "en" };
+    let url = format!(
+        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language={}&format=json",
+        urlencoding::encode(trimmed),
+        language
+    );
+    let resp = client.get(&url).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Geocoding API HTTP {}", resp.status()));
+    }
+    let parsed: GeocodingResp = resp.json().await?;
+    let cities = parsed
+        .results
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(idx, item)| City {
+            id: format!("om-{}", item.id),
+            name: item.name.clone(),
+            local_name: Some(item.name),
+            country: item.country.unwrap_or_else(|| "Unknown".to_string()),
+            country_code: item.country_code.unwrap_or_else(|| "XX".to_string()),
+            admin1: item.admin1,
+            lat: item.latitude,
+            lon: item.longitude,
+            elevation_m: item.elevation.unwrap_or(0.0),
+            timezone: item.timezone.unwrap_or_else(|| "UTC".to_string()),
+            group_tag: "Saved".to_string(),
+            sort_order: idx as i32,
+        })
+        .collect();
+    Ok(cities)
+}
+
+#[derive(Debug, Deserialize)]
+struct ElevationResp {
+    elevation: Option<Vec<f64>>,
+}
+
+pub async fn fetch_elevation(client: &Client, lat: f64, lon: f64) -> f64 {
+    let url = format!(
+        "https://api.open-meteo.com/v1/elevation?latitude={:.5}&longitude={:.5}",
+        lat, lon
+    );
+    if let Ok(resp) = client.get(&url).send().await {
+        if let Ok(parsed) = resp.json::<ElevationResp>().await {
+            if let Some(v) = parsed.elevation.and_then(|e| e.into_iter().next()) {
+                return v;
+            }
+        }
+    }
+    0.0
+}
+
+#[derive(Debug, Deserialize)]
+struct AqiCurrent {
+    us_aqi: Option<f64>,
+    european_aqi: Option<f64>,
+    pm2_5: Option<f64>,
+    pm10: Option<f64>,
+    ozone: Option<f64>,
+    nitrogen_dioxide: Option<f64>,
+    sulphur_dioxide: Option<f64>,
+    carbon_monoxide: Option<f64>,
+    uv_index: Option<f64>,
+    alder_pollen: Option<f64>,
+    birch_pollen: Option<f64>,
+    grass_pollen: Option<f64>,
+    mugwort_pollen: Option<f64>,
+    ragweed_pollen: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AqiHourly {
+    time: Option<Vec<i64>>,
+    us_aqi: Option<Vec<Option<f64>>>,
+    pm2_5: Option<Vec<Option<f64>>>,
+    pm10: Option<Vec<Option<f64>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AqiResp {
+    current: Option<AqiCurrent>,
+    hourly: Option<AqiHourly>,
+}
+
+pub async fn fetch_air_quality(client: &Client, lat: f64, lon: f64) -> Result<AirQualitySnapshot> {
+    let url = format!(
+        "https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.5}&longitude={:.5}&current=us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,uv_index,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen&hourly=us_aqi,pm2_5,pm10&forecast_days=3&timeformat=unixtime",
+        lat, lon
+    );
+    let resp = client.get(&url).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Open-Meteo AQI HTTP {}", resp.status()));
+    }
+    let parsed: AqiResp = resp.json().await?;
+    let cur = parsed.current.ok_or_else(|| anyhow!("AQI missing current"))?;
+    let (cat_zh, cat_en) = aqi_category(cur.us_aqi.unwrap_or(0.0));
+
+    let pollen_vals = [
+        cur.alder_pollen,
+        cur.birch_pollen,
+        cur.grass_pollen,
+        cur.mugwort_pollen,
+        cur.ragweed_pollen,
+    ];
+    let pollen = if pollen_vals.iter().any(|v| v.is_some()) {
+        let max_p = pollen_vals
+            .iter()
+            .flatten()
+            .copied()
+            .fold(0.0_f64, f64::max);
+        let (rz, re) = if max_p >= 120.0 {
+            ("高过敏风险", "High")
+        } else if max_p >= 40.0 {
+            ("中等风险", "Moderate")
+        } else if max_p >= 10.0 {
+            ("轻度风险", "Low")
+        } else {
+            ("极低", "Minimal")
+        };
+        Some(PollenSnapshot {
+            alder: cur.alder_pollen,
+            birch: cur.birch_pollen,
+            grass: cur.grass_pollen,
+            mugwort: cur.mugwort_pollen,
+            ragweed: cur.ragweed_pollen,
+            risk_zh: rz.to_string(),
+            risk_en: re.to_string(),
+        })
+    } else {
+        None
+    };
+
+    let mut hourly = vec![];
+    if let Some(h) = parsed.hourly {
+        let times = h.time.unwrap_or_default();
+        let aqis = h.us_aqi.unwrap_or_default();
+        let pm25s = h.pm2_5.unwrap_or_default();
+        let pm10s = h.pm10.unwrap_or_default();
+        for (i, &ts) in times.iter().enumerate() {
+            hourly.push(HourlyAqi {
+                timestamp: ts,
+                us_aqi: aqis.get(i).copied().flatten(),
+                pm2_5: pm25s.get(i).copied().flatten(),
+                pm10: pm10s.get(i).copied().flatten(),
+            });
+        }
+    }
+
+    Ok(AirQualitySnapshot {
+        us_aqi: cur.us_aqi,
+        european_aqi: cur.european_aqi,
+        pm2_5: cur.pm2_5,
+        pm10: cur.pm10,
+        ozone: cur.ozone,
+        no2: cur.nitrogen_dioxide,
+        so2: cur.sulphur_dioxide,
+        co: cur.carbon_monoxide,
+        uv_index: cur.uv_index,
+        category_zh: cat_zh.to_string(),
+        category_en: cat_en.to_string(),
+        pollen,
+        hourly,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct HistoricalModelSeries {
+    pub model_id: String,
+    pub display_name: String,
+    pub temp_c: Vec<Option<f64>>,
+    pub precip_mm: Vec<Option<f64>>,
+    pub wind_ms: Vec<Option<f64>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HistoricalDataset {
+    pub timestamps: Vec<i64>,
+    pub truth_temp: Vec<Option<f64>>,
+    pub truth_precip: Vec<Option<f64>>,
+    pub truth_wind: Vec<Option<f64>>,
+    pub model_series: Vec<HistoricalModelSeries>,
+}
+
+pub async fn fetch_historical_dataset(
+    client: &Client,
+    lat: f64,
+    lon: f64,
+    start_date: &str,
+    end_date: &str,
+) -> Result<HistoricalDataset> {
+    let models = [
+        ("open_meteo_ecmwf", "ECMWF IFS", "ecmwf_ifs025"),
+        ("open_meteo_gfs", "NOAA GFS", "gfs_seamless"),
+        ("open_meteo_icon", "DWD ICON", "icon_seamless"),
+        ("open_meteo_jma", "JMA GSM/MSM", "jma_seamless"),
+        ("open_meteo_gem", "CMC GEM", "gem_seamless"),
+    ];
+    let model_list = models.iter().map(|m| m.2).collect::<Vec<_>>().join(",");
+
+    let fc_url = format!(
+        "https://historical-forecast-api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&start_date={}&end_date={}&hourly=temperature_2m,precipitation,wind_speed_10m&models={}&wind_speed_unit=ms&timeformat=unixtime",
+        lat, lon, start_date, end_date, model_list
+    );
+    let truth_url = format!(
+        "https://archive-api.open-meteo.com/v1/archive?latitude={:.5}&longitude={:.5}&start_date={}&end_date={}&hourly=temperature_2m,precipitation,wind_speed_10m&wind_speed_unit=ms&timeformat=unixtime",
+        lat, lon, start_date, end_date
+    );
+
+    let (fc_res, tr_res) = tokio::try_join!(
+        async {
+            let r = client.get(&fc_url).send().await?;
+            if !r.status().is_success() {
+                return Err(anyhow!("Historical Forecast API HTTP {}", r.status()));
+            }
+            Ok(r.json::<OpenMeteoResponse>().await?)
+        },
+        async {
+            let r = client.get(&truth_url).send().await?;
+            if !r.status().is_success() {
+                return Err(anyhow!("Archive Truth API HTTP {}", r.status()));
+            }
+            Ok(r.json::<OpenMeteoResponse>().await?)
+        }
+    )?;
+
+    let fc_map = fc_res
+        .hourly
+        .ok_or_else(|| anyhow!("Historical forecast missing hourly"))?;
+    let tr_map = tr_res
+        .hourly
+        .ok_or_else(|| anyhow!("Archive truth missing hourly"))?;
+
+    let timestamps = extract_i64_series(&tr_map, "time");
+    let truth_temp = extract_f64_series(&tr_map, "temperature_2m", "");
+    let truth_precip = extract_f64_series(&tr_map, "precipitation", "");
+    let truth_wind = extract_f64_series(&tr_map, "wind_speed_10m", "");
+
+    let mut model_series = Vec::new();
+    for (id, name, param) in models {
+        let t = extract_f64_series(&fc_map, "temperature_2m", param);
+        let p = extract_f64_series(&fc_map, "precipitation", param);
+        let w = extract_f64_series(&fc_map, "wind_speed_10m", param);
+        if t.iter().any(|x| x.is_some()) {
+            model_series.push(HistoricalModelSeries {
+                model_id: id.to_string(),
+                display_name: name.to_string(),
+                temp_c: t,
+                precip_mm: p,
+                wind_ms: w,
+            });
+        }
+    }
+
+    Ok(HistoricalDataset {
+        timestamps,
+        truth_temp,
+        truth_precip,
+        truth_wind,
+        model_series,
+    })
+}
+
+/// Fetch ERA5 ground-truth hourly temperatures for reconciling collected forecast_snapshots.
+pub async fn fetch_archive_truth_temps(
+    client: &Client,
+    lat: f64,
+    lon: f64,
+    start_date: &str,
+    end_date: &str,
+) -> Result<HashMap<i64, f64>> {
+    let url = format!(
+        "https://archive-api.open-meteo.com/v1/archive?latitude={:.5}&longitude={:.5}&start_date={}&end_date={}&hourly=temperature_2m&timeformat=unixtime",
+        lat, lon, start_date, end_date
+    );
+    let r = client.get(&url).send().await?;
+    if !r.status().is_success() {
+        return Err(anyhow!("Archive API HTTP {}", r.status()));
+    }
+    let parsed: OpenMeteoResponse = r.json().await?;
+    let map = parsed.hourly.ok_or_else(|| anyhow!("Archive missing hourly"))?;
+    let times = extract_i64_series(&map, "time");
+    let temps = extract_f64_series(&map, "temperature_2m", "");
+    let mut out = HashMap::new();
+    for (i, &ts) in times.iter().enumerate() {
+        if let Some(t) = temps.get(i).copied().flatten() {
+            out.insert(ts, t);
+        }
+    }
+    Ok(out)
+}

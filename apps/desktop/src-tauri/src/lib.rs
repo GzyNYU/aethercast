@@ -7,7 +7,7 @@ use tauri::{
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{NotificationExt, PermissionState};
 use weather_core::types::{
     BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
     ProviderTelemetry, RadarFrames, SnapshotVerificationReport, TripPlanReport, TripPlanRequest,
@@ -50,6 +50,18 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
         };
         let _ = tray.set_tooltip(Some(&tooltip));
     }
+}
+
+fn show_notification_checked(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
+    if !matches!(app.notification().permission_state(), Ok(PermissionState::Granted)) {
+        let _ = app.notification().request_permission();
+    }
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -123,19 +135,17 @@ async fn fetch_city_weather(
     let _ = &unit;
 
     if let Some(alert) = report.alerts.first() {
-        let _ = app
-            .notification()
-            .builder()
-            .title(format!("AetherCast 气象预警 · {}", report.city.name))
-            .body(&alert.headline)
-            .show();
+        let _ = show_notification_checked(
+            &app,
+            &format!("AetherCast 气象预警 · {}", report.city.name),
+            &alert.headline,
+        );
     } else if let Some(ca) = report.custom_alerts.first() {
-        let _ = app
-            .notification()
-            .builder()
-            .title(format!("AetherCast 自定义预警 · {}", report.city.name))
-            .body(if lang_str == "zh" { &ca.message_zh } else { &ca.message_en })
-            .show();
+        let _ = show_notification_checked(
+            &app,
+            &format!("AetherCast 自定义预警 · {}", report.city.name),
+            if lang_str == "zh" { &ca.message_zh } else { &ca.message_en },
+        );
     }
 
     Ok(report)
@@ -256,12 +266,7 @@ fn delete_alert_rule(
 
 #[tauri::command]
 fn send_native_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
-    app.notification()
-        .builder()
-        .title(&title)
-        .body(&body)
-        .show()
-        .map_err(|e| e.to_string())
+    show_notification_checked(&app, &title, &body)
 }
 
 fn init_engine(app: &tauri::App) -> Result<WeatherEngine, Box<dyn std::error::Error>> {

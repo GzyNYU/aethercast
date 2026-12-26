@@ -290,7 +290,7 @@ export const CockpitView: React.FC = () => {
               </button>
               <button
                 onClick={() => setActiveView('planner')}
-                className="px-3.5 py-2 rounded-xl text-xs font-medium bg-emerald-500/18 text-emerald-300 border border-emerald-400/35 hover:bg-emerald-500/28 transition-colors cursor-pointer"
+                className="hidden lg:inline-flex px-3.5 py-2 rounded-xl text-xs font-medium bg-emerald-500/18 text-emerald-300 border border-emerald-400/35 hover:bg-emerald-500/28 transition-colors cursor-pointer"
               >
                 {lang === 'zh' ? '出行与活动决策' : 'Trip Planner'}
               </button>
@@ -307,12 +307,12 @@ export const CockpitView: React.FC = () => {
           </span>
           <span className="text-[11px] text-slate-500">{lang === 'zh' ? '左右滑动查看更多 →' : 'Scroll horizontally →'}</span>
         </div>
-        <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+        <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-proximity">
           {report.hourly.slice(0, 24).map((h, i) => (
             <button
               key={h.timestamp}
               onClick={() => setSelectedAuditHour(h)}
-              className={`shrink-0 w-[74px] rounded-xl p-2.5 border text-center transition-all cursor-pointer flex flex-col items-center justify-between gap-1.5 ${
+              className={`shrink-0 snap-start w-[72px] rounded-xl p-2.5 border text-center transition-all cursor-pointer flex flex-col items-center justify-between gap-1.5 ${
                 i === 0
                   ? 'bg-sky-500/18 border-sky-400/45'
                   : isLight

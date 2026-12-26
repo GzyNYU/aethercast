@@ -250,6 +250,7 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
       grid: { left: 52, right: dualAxis ? 52 : 20, top: 24, bottom: 38 },
       tooltip: {
         trigger: 'axis',
+        confine: true,
         backgroundColor: isLight ? 'rgba(255,255,255,0.96)' : 'rgba(9,15,28,0.94)',
         borderColor: isLight ? '#cbd5e1' : 'rgba(56,189,248,0.35)',
         textStyle: { color: isLight ? '#0f172a' : '#e2e8f0', fontSize: 12 },

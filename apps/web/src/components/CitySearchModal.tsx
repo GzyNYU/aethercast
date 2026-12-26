@@ -109,7 +109,7 @@ export const CitySearchModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[max(1rem,env(safe-area-inset-top))] sm:pt-24 px-4 bg-black/60 backdrop-blur-sm"
       onClick={() => setSearchOpen(false)}
     >
       <div
@@ -140,7 +140,7 @@ export const CitySearchModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-3 space-y-1.5">
+        <div className="max-h-[48dvh] sm:max-h-96 overflow-y-auto p-3 space-y-1.5">
           {query.trim().length > 0 ? (
             results.length > 0 ? (
               results.map((c) => (

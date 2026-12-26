@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { Crosshair, Loader2, Pause, Play, Plus, Radar, Wind, X } from 'lucide-react';
 import { WeatherIcon } from '../components/WeatherIcon';
+import { isTouchDevice } from '../lib/platform';
 import { transport } from '../lib/transport';
 import type { FusedWeatherReport, RadarFrames } from '../lib/types';
 import { cityDisplayName, formatLocalTime, formatTemp, formatWind, formatWindDir } from '../lib/units';
@@ -278,7 +279,7 @@ export const RadarMapView: React.FC = () => {
     const vxBase = Math.sin(rad) * (0.45 + spd * 0.22);
     const vyBase = -Math.cos(rad) * (0.45 + spd * 0.22);
 
-    const count = 135;
+    const count = isTouchDevice() ? 60 : 135;
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
@@ -346,7 +347,7 @@ export const RadarMapView: React.FC = () => {
             <Radar className="w-5 h-5 text-sky-400" />
             {lang === 'zh' ? '全球交互式降水雷达、动态风场与即点即融地图' : 'Interactive Global Radar, Wind Flow & Click-to-Fuse Map'}
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
+          <p className="hidden sm:flex text-xs text-slate-400 mt-0.5 items-center gap-1.5">
             <Crosshair className="w-3.5 h-3.5 text-cyan-400" />
             {lang === 'zh'
               ? '免 Key 全球高清底图（暗色/卫星/浅色/街道）；点击任意经纬度触发 6 源实时融合'
@@ -354,7 +355,7 @@ export const RadarMapView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
           {/* Basemap Style Switcher */}
           <div className="inline-flex rounded-lg p-0.5 bg-slate-900/70 border border-slate-800 text-[11px]">
             {(
@@ -401,19 +402,21 @@ export const RadarMapView: React.FC = () => {
             {lang === 'zh' ? '风场流线' : 'Wind'}
           </button>
 
-          {cities.slice(0, 6).map((c) => (
-            <button
-              key={c.id}
-              onClick={() => mapRef.current?.flyTo({ center: [c.lon, c.lat], zoom: 6.5, duration: 900 })}
-              className="px-2.5 py-1 rounded-lg text-xs glass-card hover:border-sky-400/50 transition-colors cursor-pointer"
-            >
-              {cityDisplayName(c, lang)}
-            </button>
-          ))}
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto pb-0.5 w-full sm:w-auto">
+            {cities.slice(0, 6).map((c) => (
+              <button
+                key={c.id}
+                onClick={() => mapRef.current?.flyTo({ center: [c.lon, c.lat], zoom: 6.5, duration: 900 })}
+                className="shrink-0 px-2.5 py-1 rounded-lg text-xs glass-card hover:border-sky-400/50 transition-colors cursor-pointer"
+              >
+                {cityDisplayName(c, lang)}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="relative rounded-3xl overflow-hidden border border-slate-700/50 h-[560px] sm:h-[620px]">
+      <div className="relative rounded-3xl overflow-hidden border border-slate-700/50 h-[calc(100dvh-16.5rem)] min-h-[380px] sm:h-[620px]">
         <div ref={mapContainerRef} className="w-full h-full" />
 
         {showWindParticles && (
@@ -499,7 +502,7 @@ export const RadarMapView: React.FC = () => {
           </div>
         )}
 
-        <div className="absolute bottom-4 inset-x-4 z-20 glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3 border border-slate-700/60">
+        <div className="absolute bottom-3 inset-x-3 sm:bottom-4 sm:inset-x-4 z-20 glass-panel rounded-2xl px-3 py-2 sm:px-4 sm:py-3 flex items-center gap-2 sm:gap-3 border border-slate-700/60">
           <button
             onClick={() => setPlaying((p) => !p)}
             disabled={allFrames.length < 2}
@@ -545,7 +548,7 @@ export const RadarMapView: React.FC = () => {
             <div className="w-28 h-2 rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 via-amber-400 to-rose-500" />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+          <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400">
             <span>{lang === 'zh' ? '透明度' : 'Opacity'}</span>
             <input
               type="range"

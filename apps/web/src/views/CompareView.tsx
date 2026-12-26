@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ECBasicOption } from 'echarts/types/dist/shared';
-import { Download, Layers, Loader2, RefreshCw } from 'lucide-react';
+import { Check, Download, Layers, Loader2, RefreshCw } from 'lucide-react';
 import { WeatherIcon } from '../components/WeatherIcon';
+import { isNativeMobile } from '../lib/platform';
 import { transport } from '../lib/transport';
 import type { FusedWeatherReport } from '../lib/types';
 import { cityDisplayName, convertTemp, formatLocalTime, formatTemp, formatWind, tempUnitLabel } from '../lib/units';
@@ -16,6 +17,7 @@ export const CompareView: React.FC = () => {
   const [reports, setReports] = useState<FusedWeatherReport[]>([]);
   const [loading, setLoading] = useState(false);
   const [metric, setMetric] = useState<'temp' | 'precip' | 'consensus'>('temp');
+  const [exportToast, setExportToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (cities.length > 0 && selectedIds.length === 0) {
@@ -58,6 +60,7 @@ export const CompareView: React.FC = () => {
     return {
       tooltip: {
         trigger: 'axis',
+        confine: true,
         backgroundColor: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(9,15,28,0.94)',
         borderColor: 'rgba(56,189,248,0.35)',
         textStyle: { color: isLight ? '#0f172a' : '#e2e8f0', fontSize: 12 },
@@ -103,7 +106,12 @@ export const CompareView: React.FC = () => {
     );
   };
 
-  const exportFile = (format: 'json' | 'csv') => {
+  const showExportToast = (msg: string) => {
+    setExportToast(msg);
+    setTimeout(() => setExportToast(null), 2500);
+  };
+
+  const exportFile = async (format: 'json' | 'csv') => {
     let content = '';
     let mime = 'application/json';
     if (format === 'json') {
@@ -120,6 +128,29 @@ export const CompareView: React.FC = () => {
         .join('\n');
       content = header + rows;
     }
+
+    if (isNativeMobile()) {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: `aethercast-compare.${format}`, text: content });
+          return;
+        } catch {
+          // Fall back to clipboard if user cancels or WebView rejects share payload
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(content);
+        showExportToast(
+          lang === 'zh'
+            ? `已复制 ${format.toUpperCase()} 到剪贴板`
+            : `Copied ${format.toUpperCase()} to clipboard`
+        );
+      } catch {
+        showExportToast(lang === 'zh' ? '复制失败，请稍后重试' : 'Copy failed');
+      }
+      return;
+    }
+
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -175,6 +206,12 @@ export const CompareView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {exportToast && (
+        <div className="fixed bottom-24 lg:bottom-6 right-4 lg:right-6 z-50 px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-semibold shadow-xl flex items-center gap-1.5">
+          <Check className="w-3.5 h-3.5" /> {exportToast}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {cities.map((c) => {

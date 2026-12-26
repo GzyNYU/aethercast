@@ -1,6 +1,7 @@
-import React, { lazy, Suspense, useEffect } from 'react';
-import { Languages, Loader2, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
+import { ChevronDown, Languages, Loader2, MapPin, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { CitySearchModal } from './components/CitySearchModal';
+import { MobileCitiesSheet } from './components/MobileCitiesSheet';
 import { Sidebar } from './components/Sidebar';
 import { SourceAuditDrawer } from './components/SourceAuditDrawer';
 import { usePullToRefresh } from './lib/gestures';
@@ -33,7 +34,6 @@ export const App: React.FC = () => {
     theme,
     selectedAuditHour,
     init,
-    selectCity,
     refreshActiveCity,
     setUnit,
     setLang,
@@ -42,9 +42,26 @@ export const App: React.FC = () => {
     setSearchOpen,
   } = useWeatherStore();
 
+  const [citiesSheetOpen, setCitiesSheetOpen] = useState(false);
+
   useEffect(() => {
     init();
   }, [init]);
+
+  // Auto silent refresh when returning to foreground after >15 minutes
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const st = useWeatherStore.getState();
+      if (st.loading || !st.report) return;
+      const ageSecs = Math.floor(Date.now() / 1000) - st.report.fetched_at_utc;
+      if (ageSecs > 900) {
+        st.refreshActiveCity();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   // Global Cmd/Ctrl + K shortcut for instant city search & Esc close
   useEffect(() => {
@@ -94,19 +111,23 @@ export const App: React.FC = () => {
           }`}
         >
           <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
-            <select
-              value={activeCityId}
-              onChange={(e) => selectCity(e.target.value)}
-              className={`lg:hidden px-2.5 py-1.5 rounded-xl text-xs font-semibold border outline-none ${
-                isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-slate-100'
+            <button
+              onClick={() => setCitiesSheetOpen(true)}
+              className={`lg:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 max-w-[132px] ${
+                isLight
+                  ? 'bg-white/90 border-slate-300 text-slate-900 hover:border-sky-400'
+                  : 'bg-slate-900/80 border-slate-700/80 text-slate-100 hover:border-sky-400/60'
               }`}
             >
-              {cities.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {cityDisplayName(c, lang)}
-                </option>
-              ))}
-            </select>
+              <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate">
+                {(() => {
+                  const active = cities.find((c) => c.id === activeCityId);
+                  return active ? cityDisplayName(active, lang) : lang === 'zh' ? '城市' : 'Cities';
+                })()}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            </button>
 
             <button
               onClick={() => setSearchOpen(true)}
@@ -230,6 +251,7 @@ export const App: React.FC = () => {
       </div>
 
       <CitySearchModal />
+      <MobileCitiesSheet open={citiesSheetOpen} onClose={() => setCitiesSheetOpen(false)} />
       <SourceAuditDrawer
         hour={selectedAuditHour}
         timezone={report?.city.timezone || 'UTC'}

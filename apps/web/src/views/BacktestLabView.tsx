@@ -83,6 +83,7 @@ export const BacktestLabView: React.FC = () => {
     return {
       tooltip: {
         trigger: 'axis',
+        confine: true,
         backgroundColor: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(9,15,28,0.94)',
         borderColor: 'rgba(139,92,246,0.4)',
         textStyle: { color: isLight ? '#0f172a' : '#e2e8f0', fontSize: 12 },
@@ -169,6 +170,7 @@ export const BacktestLabView: React.FC = () => {
     return {
       tooltip: {
         position: 'top',
+        confine: true,
         formatter: (p: { value: [number, number, number] }) => {
           const [h, m, v] = p.value;
           return `${models[m]} @ ${hours[h]}<br/>Bias: <b>${v > 0 ? '+' : ''}${v.toFixed(2)}°C</b>`;

@@ -216,7 +216,7 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(8787);
     let addr = SocketAddr::from((bind_ip, port));
-    tracing::info!("AetherCast Weather Server v2.2 listening on http://{}", addr);
+    tracing::info!("AetherCast Weather Server v2.3 listening on http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -224,7 +224,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn health() -> impl IntoResponse {
-    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "2.2.0" }))
+    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "2.3.0" }))
 }
 
 async fn list_cities(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {

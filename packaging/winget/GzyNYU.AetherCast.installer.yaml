@@ -1,19 +1,19 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: GzyNYU.AetherCast
-PackageVersion: 4.0.0
+PackageVersion: 4.1.0
 InstallerLocale: en-US
 Installers:
   - Architecture: x64
     InstallerType: nullsoft
     Scope: user
-    InstallerUrl: https://github.com/GzyNYU/aethercast/releases/download/v4.0.0/AetherCast_4.0.0_x64-setup.exe
-    InstallerSha256: 6E0D4E6BC895988D00CC8A6C7B02B2A6D84ED2BAD6271AB3922C8CA549D626BA
+    InstallerUrl: https://github.com/GzyNYU/aethercast/releases/download/v4.1.0/AetherCast_4.1.0_x64-setup.exe
+    InstallerSha256: 993757C56A8130B29CCB47A0A480CCCD835DCD2B067FE125A14B9D8AD81DCDC9
     UpgradeBehavior: install
   - Architecture: x64
     InstallerType: wix
     Scope: machine
-    InstallerUrl: https://github.com/GzyNYU/aethercast/releases/download/v4.0.0/AetherCast_4.0.0_x64_en-US.msi
-    InstallerSha256: 67D5A6A21E3895DA219FCBECD05BFD4A846CF9EB136B989114FB0E701A8DBD64
+    InstallerUrl: https://github.com/GzyNYU/aethercast/releases/download/v4.1.0/AetherCast_4.1.0_x64_en-US.msi
+    InstallerSha256: 69C13A7848BBDC5D323070E5381E2768B064F6CF5908BA95C15046D58B89C710
     UpgradeBehavior: install
 ManifestType: installer
 ManifestVersion: 1.6.0

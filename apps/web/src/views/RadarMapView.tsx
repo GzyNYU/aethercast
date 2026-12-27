@@ -108,6 +108,7 @@ export const RadarMapView: React.FC = () => {
   const [styleEpoch, setStyleEpoch] = useState(0);
   const [pinLoading, setPinLoading] = useState(false);
   const [pinReport, setPinReport] = useState<FusedWeatherReport | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
 
   const activeCity = cities.find((c) => c.id === activeCityId) ?? cities[0];
   const allFrames = [...(radar?.past ?? []), ...(radar?.nowcast ?? [])];
@@ -145,13 +146,19 @@ export const RadarMapView: React.FC = () => {
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
     const center: [number, number] = activeCity ? [activeCity.lon, activeCity.lat] : [116.4, 39.9];
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: buildBasemapStyle(basemapMode),
-      center,
-      zoom: 4.5,
-      attributionControl: { compact: true },
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: mapContainerRef.current,
+        style: buildBasemapStyle(basemapMode),
+        center,
+        zoom: 4.5,
+        attributionControl: { compact: true },
+      });
+    } catch (err) {
+      setMapError(err instanceof Error ? err.message : 'WebGL map initialization unavailable');
+      return;
+    }
     if (!isTouchDevice()) map.addControl(new maplibregl.NavigationControl(), 'top-right');
     map.on('style.load', () => setStyleEpoch((n) => n + 1));
     map.on('moveend', () => setViewportTick((n) => n + 1));
@@ -351,6 +358,14 @@ export const RadarMapView: React.FC = () => {
 
       <div className="relative rounded-3xl overflow-hidden border border-slate-700/50 h-[calc(100dvh-16.5rem)] min-h-[380px] sm:h-[620px]">
         <div ref={mapContainerRef} className="w-full h-full" />
+
+        {mapError && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/90 text-xs text-slate-300 p-6 text-center">
+            {lang === 'zh'
+              ? `当前环境暂不支持 WebGL 地图渲染（${mapError}）`
+              : `WebGL map canvas unavailable in this environment (${mapError})`}
+          </div>
+        )}
 
         <SpatialFieldCanvas
           spatialGrid={spatialGrid}

@@ -1,6 +1,6 @@
 use crate::fusion::{empirical_crps, mad_z_scores, median, quantile, weighted_huber};
 use crate::providers::open_meteo::{
-    fetch_archive_truth_temps, fetch_historical_dataset, HistoricalDataset,
+    fetch_archive_truth_temps, fetch_historical_dataset, fetch_lead_time_decay, HistoricalDataset,
 };
 use crate::storage::Storage;
 use crate::types::{
@@ -105,8 +105,16 @@ pub async fn run_historical_backtest(
     let start_date = start_dt.format("%Y-%m-%d").to_string();
     let end_date = end_dt.format("%Y-%m-%d").to_string();
 
-    let dataset = fetch_historical_dataset(client, city.lat, city.lon, &start_date, &end_date).await?;
-    let report = evaluate_dataset(city, &start_date, &end_date, &dataset)?;
+    let (ds_res, lt_res) = tokio::join!(
+        fetch_historical_dataset(client, city.lat, city.lon, &start_date, &end_date),
+        tokio::time::timeout(
+            std::time::Duration::from_secs(7),
+            fetch_lead_time_decay(client, city.lat, city.lon, days.clamp(5, 14)),
+        )
+    );
+    let dataset = ds_res?;
+    let mut report = evaluate_dataset(city, &start_date, &end_date, &dataset)?;
+    report.lead_time_curves = lt_res.ok().and_then(|r| r.ok()).unwrap_or_default();
 
     let conformal_scale = report.ablation.learned_conformal_scale;
     for entry in &report.leaderboard {
@@ -594,6 +602,7 @@ pub fn evaluate_dataset(
         bias_by_hour,
         ablation,
         weights_updated: false,
+        lead_time_curves: vec![],
     })
 }
 

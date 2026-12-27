@@ -23,7 +23,17 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
   const [horizon, setHorizon] = useState<Horizon>(72);
   const [showV1Baseline, setShowV1Baseline] = useState(true);
   const [showConfidenceBand, setShowConfidenceBand] = useState(true);
+  const [showEnsemble, setShowEnsemble] = useState(true);
   const [expandedInSimple, setExpandedInSimple] = useState(false);
+
+  const ensembleMap = useMemo(() => {
+    const m = new Map<number, { p10: number; p50: number; p90: number; std: number }>();
+    for (const h of report.ensemble?.hourly ?? []) {
+      m.set(h.timestamp, { p10: h.p10_c, p50: h.p50_c, p90: h.p90_c, std: h.std_c });
+    }
+    return m;
+  }, [report.ensemble]);
+  const hasEnsemble = ensembleMap.size > 2;
 
   const showDetailedModels = experienceMode === 'pro' || expandedInSimple;
 
@@ -151,6 +161,71 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
           lineStyle: { width: 1.8, type: 'dashed', color: '#f59e0b' },
           itemStyle: { color: '#f59e0b' },
         });
+      }
+
+      // 51-member ECMWF IFS Ensemble P10–P90 chaotic envelope (violet)
+      if (showDetailedModels && showEnsemble && hasEnsemble && slice.length > 1) {
+        const ensData = slice
+          .slice(0, -1)
+          .map((p, idx) => {
+            const a = ensembleMap.get(p.timestamp);
+            const b = ensembleMap.get(slice[idx + 1].timestamp);
+            if (!a || !b) return null;
+            return [
+              idx,
+              Number(convertTemp(a.p10, unit).toFixed(2)),
+              Number(convertTemp(a.p90, unit).toFixed(2)),
+              Number(convertTemp(b.p10, unit).toFixed(2)),
+              Number(convertTemp(b.p90, unit).toFixed(2)),
+            ];
+          })
+          .filter((x): x is number[] => x !== null);
+
+        if (ensData.length > 0) {
+          series.push({
+            name: `ECMWF ENS (${report.ensemble?.member_count ?? 51})`,
+            type: 'custom',
+            silent: true,
+            z: 2,
+            tooltip: { show: false },
+            renderItem: (
+              _params: unknown,
+              api: { value: (i: number) => number; coord: (pt: [number, number]) => [number, number] }
+            ) => {
+              const idx = api.value(0);
+              return {
+                type: 'polygon',
+                shape: {
+                  points: [
+                    api.coord([idx, api.value(2)]),
+                    api.coord([idx + 1, api.value(4)]),
+                    api.coord([idx + 1, api.value(3)]),
+                    api.coord([idx, api.value(1)]),
+                  ],
+                },
+                style: {
+                  fill: isLight ? 'rgba(168, 85, 247, 0.11)' : 'rgba(168, 85, 247, 0.14)',
+                  stroke: 'rgba(192, 132, 252, 0.35)',
+                  lineWidth: 0.7,
+                },
+              };
+            },
+            data: ensData,
+          });
+          series.push({
+            name: lang === 'zh' ? 'ECMWF ENS 中位' : 'ECMWF ENS P50',
+            type: 'line',
+            smooth: 0.25,
+            showSymbol: false,
+            z: 4,
+            data: slice.map((p) => {
+              const e = ensembleMap.get(p.timestamp);
+              return e ? Number(convertTemp(e.p50, unit).toFixed(2)) : null;
+            }),
+            lineStyle: { width: 1.4, type: 'dotted', color: '#c084fc' },
+            itemStyle: { color: '#c084fc' },
+          });
+        }
       }
 
       // v2 Fused Dynamic Huber + Diurnal Calibration bold line
@@ -451,6 +526,20 @@ export const SpaghettiChart: React.FC<Props> = ({ report, unit, lang, theme, onS
                 <Eye className="w-3 h-3" />
                 P10–P90
               </button>
+
+              {hasEnsemble && (
+                <button
+                  onClick={() => setShowEnsemble((v) => !v)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                    showEnsemble
+                      ? 'bg-purple-500/18 text-purple-300 border-purple-400/50'
+                      : 'bg-slate-800/40 text-slate-500 border-slate-700/50'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-purple-400" />
+                  {`ECMWF ENS (${report.ensemble?.member_count ?? 51})`}
+                </button>
+              )}
 
               <span className="shrink-0 h-3.5 w-px bg-slate-700/60 mx-0.5" />
 

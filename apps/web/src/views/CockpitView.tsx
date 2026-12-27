@@ -560,8 +560,25 @@ export const CockpitView: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="text-[11px] text-slate-400 tabular-nums">
-              {lang === 'zh' ? '气压' : 'Pressure'}: {cur.pressure_hpa.toFixed(1)} hPa · UV {cur.uv_index.toFixed(1)}
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+              <span>
+                {lang === 'zh' ? '气压' : 'Pressure'}: {cur.pressure_hpa.toFixed(1)} hPa · UV {cur.uv_index.toFixed(1)}
+              </span>
+              {cur.wbgt_c != null && (
+                <span
+                  className={`px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                    cur.wbgt_c >= 31
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : cur.wbgt_c >= 28
+                      ? 'bg-orange-500/20 text-orange-300'
+                      : cur.wbgt_c >= 25
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-emerald-500/15 text-emerald-300'
+                  }`}
+                >
+                  WBGT {formatTemp(cur.wbgt_c, unit, 1)}
+                </span>
+              )}
             </div>
           </div>
 

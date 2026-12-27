@@ -1,5 +1,9 @@
 use std::sync::Arc;
 #[cfg(desktop)]
+use std::sync::Mutex;
+#[cfg(desktop)]
+use tauri::LogicalSize;
+#[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -8,6 +12,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
+#[cfg(desktop)]
+use tauri_plugin_updater::UpdaterExt;
 use weather_core::types::{
     BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
     ProviderTelemetry, RadarFrames, SnapshotVerificationReport, TripPlanReport, TripPlanRequest,
@@ -15,6 +21,21 @@ use weather_core::types::{
 use weather_core::WeatherEngine;
 
 type EngineState = Arc<WeatherEngine>;
+
+#[derive(serde::Serialize)]
+pub struct UpdateCheckResponse {
+    pub available: bool,
+    pub version: Option<String>,
+    pub body: Option<String>,
+    pub current_version: String,
+}
+
+#[cfg(desktop)]
+struct TrayMenuHandles {
+    summary: MenuItem<tauri::Wry>,
+    details: MenuItem<tauri::Wry>,
+    mini_mode: Mutex<bool>,
+}
 
 #[cfg(desktop)]
 fn format_tray_temp(temp_c: f64, unit: &str) -> String {
@@ -49,6 +70,24 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
             )
         };
         let _ = tray.set_tooltip(Some(&tooltip));
+
+        if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+            let cond = if lang == "zh" {
+                &report.current.condition.label_zh
+            } else {
+                &report.current.condition.label_en
+            };
+            let _ = handles.summary.set_text(format!(
+                "{} · {} {} ({:.0}% consensus)",
+                city_label, t_str, cond, report.current.consensus_score
+            ));
+            let p10 = format_tray_temp(report.current.temp_p10, unit);
+            let p90 = format_tray_temp(report.current.temp_p90, unit);
+            let _ = handles.details.set_text(format!(
+                "P10–90 {}~{} · {:.1}mm/h · {:.1}m/s",
+                p10, p90, report.current.precip_mm, report.current.wind_speed_ms
+            ));
+        }
     }
 }
 
@@ -269,6 +308,59 @@ fn send_native_notification(app: AppHandle, title: String, body: String) -> Resu
     show_notification_checked(&app, &title, &body)
 }
 
+#[tauri::command]
+async fn check_for_update(app: AppHandle) -> Result<UpdateCheckResponse, String> {
+    let current_version = app.package_info().version.to_string();
+    #[cfg(desktop)]
+    {
+        let updater = app.updater().map_err(|e| e.to_string())?;
+        match updater.check().await.map_err(|e| e.to_string())? {
+            Some(update) => Ok(UpdateCheckResponse {
+                available: true,
+                version: Some(update.version),
+                body: update.body,
+                current_version,
+            }),
+            None => Ok(UpdateCheckResponse {
+                available: false,
+                version: None,
+                body: None,
+                current_version,
+            }),
+        }
+    }
+    #[cfg(mobile)]
+    {
+        Ok(UpdateCheckResponse {
+            available: false,
+            version: None,
+            body: None,
+            current_version,
+        })
+    }
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        let updater = app.updater().map_err(|e| e.to_string())?;
+        let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+            return Err("Already up to date".to_string());
+        };
+        update
+            .download_and_install(|_, _| {}, || {})
+            .await
+            .map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("In-app updates are managed by the App Store on mobile".to_string())
+    }
+}
+
 fn init_engine(app: &tauri::App) -> Result<WeatherEngine, Box<dyn std::error::Error>> {
     #[cfg(desktop)]
     {
@@ -298,18 +390,52 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
     let summon_shortcut = Shortcut::new(Some(summon_mods), Code::KeyW);
     let _ = app.global_shortcut().register(summon_shortcut);
 
+    let summary_item = MenuItem::with_id(app, "summary", "AetherCast · Loading forecast...", false, None::<&str>)?;
+    let details_item = MenuItem::with_id(app, "details", "7 zero-key sources (incl. AI)", false, None::<&str>)?;
     let show_item = MenuItem::with_id(app, "show", show_label, true, None::<&str>)?;
+    let mini_item = MenuItem::with_id(app, "mini_mode", "Toggle Mini Widget (420×720)", true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", "Refresh Forecast Now", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit AetherCast", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[&summary_item, &details_item, &show_item, &mini_item, &refresh_item, &quit_item],
+    )?;
+
+    app.manage(TrayMenuHandles {
+        summary: summary_item,
+        details: details_item,
+        mini_mode: Mutex::new(false),
+    });
 
     let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
         .menu(&menu)
-        .tooltip("AetherCast · Weather Visualizer v2.3")
+        .tooltip("AetherCast · Weather Visualizer v2.4")
         .title("AetherCast")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "mini_mode" => {
+                if let (Some(w), Some(handles)) = (
+                    app.get_webview_window("main"),
+                    app.try_state::<TrayMenuHandles>(),
+                ) {
+                    let mut is_mini = handles.mini_mode.lock().unwrap();
+                    *is_mini = !*is_mini;
+                    if *is_mini {
+                        let _ = w.set_min_size(Some(LogicalSize::new(380.0, 620.0)));
+                        let _ = w.set_size(LogicalSize::new(420.0, 720.0));
+                        let _ = w.set_always_on_top(true);
+                    } else {
+                        let _ = w.set_always_on_top(false);
+                        let _ = w.set_min_size(Some(LogicalSize::new(1024.0, 680.0)));
+                        let _ = w.set_size(LogicalSize::new(1440.0, 920.0));
+                        let _ = w.center();
+                    }
                     let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -377,7 +503,10 @@ pub fn run() {
         .plugin(tauri_plugin_geolocation::init())
         .plugin(tauri_plugin_haptics::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(|app, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
@@ -425,7 +554,9 @@ pub fn run() {
             list_alert_rules,
             upsert_alert_rule,
             delete_alert_rule,
-            send_native_notification
+            send_native_notification,
+            check_for_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running AetherCast desktop application");

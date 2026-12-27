@@ -122,14 +122,14 @@ export const Sidebar: React.FC = () => {
         >
           <div className="flex items-center gap-3 pointer-events-none">
             <img
-              src="/icon-192.png"
+              src={`${import.meta.env.BASE_URL}icon-192.png`}
               alt="AetherCast"
               className="w-9 h-9 rounded-xl shadow-lg shadow-cyan-500/20 shrink-0"
             />
             <div>
               <div className="font-semibold text-[15px] tracking-tight leading-tight">AetherCast</div>
               <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                v2.3 · Open-Source
+                v2.4 · Open-Source
               </div>
             </div>
           </div>

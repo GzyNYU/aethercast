@@ -1,7 +1,8 @@
 use crate::physics::{aqi_category, from_wmo_code, is_daytime_utc};
 use crate::providers::{FetchContext, ProviderMeta, WeatherProvider};
 use crate::types::{
-    AirQualitySnapshot, City, HourlyAqi, HourlyDataPoint, PollenSnapshot, ProviderForecast,
+    AirQualitySnapshot, City, EnsembleHourlySpread, EnsembleSnapshot, HourlyAqi, HourlyDataPoint,
+    LeadTimeCurvePoint, LeadTimeModelCurve, PollenSnapshot, ProviderForecast,
 };
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
@@ -636,4 +637,255 @@ pub async fn fetch_archive_truth_temps(
         }
     }
     Ok(out)
+}
+
+fn sorted_quantile(sorted: &[f64], q: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    if sorted.len() == 1 {
+        return sorted[0];
+    }
+    let pos = q.clamp(0.0, 1.0) * (sorted.len() - 1) as f64;
+    let lo = pos.floor() as usize;
+    let hi = pos.ceil() as usize;
+    let frac = pos - lo as f64;
+    sorted[lo] * (1.0 - frac) + sorted[hi] * frac
+}
+
+/// Pure parser turning an Open-Meteo Ensemble API response (51 ECMWF IFS members) into percentile bands.
+pub fn parse_ecmwf_ensemble(parsed: &OpenMeteoResponse) -> Result<EnsembleSnapshot> {
+    let hourly = parsed
+        .hourly
+        .as_ref()
+        .ok_or_else(|| anyhow!("ensemble response missing hourly object"))?;
+    let times = extract_i64_series(hourly, "time");
+    if times.is_empty() {
+        return Err(anyhow!("ensemble response has empty time axis"));
+    }
+
+    let mut member_arrays: Vec<Vec<Option<f64>>> = hourly
+        .iter()
+        .filter(|(k, _)| k.starts_with("temperature_2m"))
+        .filter_map(|(_, v)| {
+            v.as_array()
+                .map(|arr| arr.iter().map(|x| x.as_f64()).collect())
+        })
+        .collect();
+
+    if member_arrays.is_empty() {
+        return Err(anyhow!("ensemble response missing temperature_2m members"));
+    }
+    // Stable ordering isn't required for quantiles, keep all valid members
+    member_arrays.shrink_to_fit();
+
+    let mut out_hourly = Vec::with_capacity(times.len());
+    let mut max_members = 0usize;
+    for (i, &ts) in times.iter().enumerate() {
+        let mut vals: Vec<f64> = member_arrays
+            .iter()
+            .filter_map(|arr| arr.get(i).copied().flatten())
+            .filter(|v| v.is_finite())
+            .collect();
+        if vals.len() < 3 {
+            continue;
+        }
+        vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let n = vals.len();
+        max_members = max_members.max(n);
+        let mean = vals.iter().sum::<f64>() / n as f64;
+        let var = vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n as f64;
+        out_hourly.push(EnsembleHourlySpread {
+            timestamp: ts,
+            member_count: n,
+            p10_c: (sorted_quantile(&vals, 0.10) * 100.0).round() / 100.0,
+            p50_c: (sorted_quantile(&vals, 0.50) * 100.0).round() / 100.0,
+            p90_c: (sorted_quantile(&vals, 0.90) * 100.0).round() / 100.0,
+            std_c: (var.sqrt() * 100.0).round() / 100.0,
+        });
+    }
+
+    if out_hourly.is_empty() {
+        return Err(anyhow!("ensemble response yielded no valid hourly spreads"));
+    }
+
+    Ok(EnsembleSnapshot {
+        model: "ECMWF IFS ENS".to_string(),
+        member_count: max_members,
+        hourly: out_hourly,
+    })
+}
+
+/// Fetch 51-member ECMWF IFS ensemble temperature spread from Open-Meteo Ensemble API (zero-key).
+pub async fn fetch_ecmwf_ensemble(
+    client: &Client,
+    lat: f64,
+    lon: f64,
+    forecast_days: u8,
+) -> Result<EnsembleSnapshot> {
+    let days = forecast_days.clamp(1, 7);
+    let url = format!(
+        "https://ensemble-api.open-meteo.com/v1/ensemble?latitude={:.5}&longitude={:.5}&hourly=temperature_2m&models=ecmwf_ifs025&forecast_days={}&timeformat=unixtime",
+        lat, lon, days
+    );
+    let resp = client.get(&url).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Ensemble API HTTP {}", resp.status()));
+    }
+    let parsed: OpenMeteoResponse = resp.json().await?;
+    parse_ecmwf_ensemble(&parsed)
+}
+
+/// Pure parser computing Day 1 / 2 / 3 / 5 lead-time skill decay curves from Open-Meteo Previous Runs API.
+pub fn compute_lead_time_curves(hourly: &HashMap<String, Value>) -> Vec<LeadTimeModelCurve> {
+    let times = extract_i64_series(hourly, "time");
+    if times.is_empty() {
+        return vec![];
+    }
+
+    let models: [(&str, &str, &str, bool); 4] = [
+        ("open_meteo_ecmwf", "ECMWF IFS", "ecmwf_ifs025", false),
+        ("open_meteo_aifs", "ECMWF AIFS (AI)", "ecmwf_aifs025_single", true),
+        ("open_meteo_gfs", "NOAA GFS", "gfs_seamless", false),
+        ("open_meteo_icon", "DWD ICON", "icon_seamless", false),
+    ];
+    let leads: [u8; 4] = [1, 2, 3, 5];
+
+    // Reference Day-0 analysis truth: prefer median across available models at each hour
+    let day0_series: Vec<Vec<Option<f64>>> = models
+        .iter()
+        .map(|(_, _, param, _)| extract_f64_series(hourly, "temperature_2m", param))
+        .collect();
+    let truth: Vec<Option<f64>> = (0..times.len())
+        .map(|i| {
+            let mut vals: Vec<f64> = day0_series
+                .iter()
+                .filter_map(|s| s.get(i).copied().flatten())
+                .filter(|v| v.is_finite())
+                .collect();
+            if vals.is_empty() {
+                None
+            } else {
+                vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                Some(sorted_quantile(&vals, 0.5))
+            }
+        })
+        .collect();
+
+    let mut curves: Vec<LeadTimeModelCurve> = Vec::new();
+    let mut prev_by_model_lead: Vec<Vec<Vec<Option<f64>>>> = Vec::with_capacity(models.len());
+
+    for (id, name, param, is_ai) in models {
+        let mut points = Vec::new();
+        let mut per_lead = Vec::with_capacity(leads.len());
+        for &d in &leads {
+            let key = format!("temperature_2m_previous_day{d}");
+            let series = extract_f64_series(hourly, &key, param);
+            let mut n = 0usize;
+            let mut abs_sum = 0.0;
+            let mut sq_sum = 0.0;
+            let mut bias_sum = 0.0;
+            for (i, tr) in truth.iter().enumerate() {
+                if let (Some(truth_t), Some(fc_t)) = (*tr, series.get(i).copied().flatten()) {
+                    let err = fc_t - truth_t;
+                    n += 1;
+                    abs_sum += err.abs();
+                    sq_sum += err * err;
+                    bias_sum += err;
+                }
+            }
+            per_lead.push(series);
+            if n > 0 {
+                points.push(LeadTimeCurvePoint {
+                    lead_days: d,
+                    mae_c: (abs_sum / n as f64 * 1000.0).round() / 1000.0,
+                    rmse_c: ((sq_sum / n as f64).sqrt() * 1000.0).round() / 1000.0,
+                    bias_c: (bias_sum / n as f64 * 1000.0).round() / 1000.0,
+                    sample_count: n,
+                });
+            }
+        }
+        prev_by_model_lead.push(per_lead);
+        if !points.is_empty() {
+            curves.push(LeadTimeModelCurve {
+                model_id: id.to_string(),
+                display_name: name.to_string(),
+                is_ai,
+                is_fusion: false,
+                points,
+            });
+        }
+    }
+
+    // Multi-model median fusion curve across the 4 models at each lead day
+    let mut fusion_pts = Vec::new();
+    for (li, &d) in leads.iter().enumerate() {
+        let mut n = 0usize;
+        let mut abs_sum = 0.0;
+        let mut sq_sum = 0.0;
+        let mut bias_sum = 0.0;
+        for (i, tr) in truth.iter().enumerate() {
+            let Some(truth_t) = *tr else { continue };
+            let mut vals: Vec<f64> = prev_by_model_lead
+                .iter()
+                .filter_map(|m_leads| m_leads[li].get(i).copied().flatten())
+                .filter(|v| v.is_finite())
+                .collect();
+            if vals.len() >= 2 {
+                vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                let fc_t = sorted_quantile(&vals, 0.5);
+                let err = fc_t - truth_t;
+                n += 1;
+                abs_sum += err.abs();
+                sq_sum += err * err;
+                bias_sum += err;
+            }
+        }
+        if n > 0 {
+            fusion_pts.push(LeadTimeCurvePoint {
+                lead_days: d,
+                mae_c: (abs_sum / n as f64 * 1000.0).round() / 1000.0,
+                rmse_c: ((sq_sum / n as f64).sqrt() * 1000.0).round() / 1000.0,
+                bias_c: (bias_sum / n as f64 * 1000.0).round() / 1000.0,
+                sample_count: n,
+            });
+        }
+    }
+    if !fusion_pts.is_empty() {
+        curves.insert(
+            0,
+            LeadTimeModelCurve {
+                model_id: "fusion_multi_median".to_string(),
+                display_name: "Multi-Model Fusion".to_string(),
+                is_ai: false,
+                is_fusion: true,
+                points: fusion_pts,
+            },
+        );
+    }
+
+    curves
+}
+
+/// Fetch Day 1/2/3/5 forecast skill decay curves from Open-Meteo Previous Runs API (zero-key).
+pub async fn fetch_lead_time_decay(
+    client: &Client,
+    lat: f64,
+    lon: f64,
+    past_days: u8,
+) -> Result<Vec<LeadTimeModelCurve>> {
+    let pd = past_days.clamp(5, 14);
+    let url = format!(
+        "https://previous-runs-api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&past_days={}&forecast_days=1&hourly=temperature_2m,temperature_2m_previous_day1,temperature_2m_previous_day2,temperature_2m_previous_day3,temperature_2m_previous_day5&models=ecmwf_ifs025,ecmwf_aifs025_single,gfs_seamless,icon_seamless&timeformat=unixtime",
+        lat, lon, pd
+    );
+    let resp = client.get(&url).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Previous Runs API HTTP {}", resp.status()));
+    }
+    let parsed: OpenMeteoResponse = resp.json().await?;
+    let hourly = parsed
+        .hourly
+        .ok_or_else(|| anyhow!("Previous Runs API missing hourly object"))?;
+    Ok(compute_lead_time_curves(&hourly))
 }

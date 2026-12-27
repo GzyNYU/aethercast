@@ -55,3 +55,24 @@ jobs:
         run: New-Item -ItemType Directory -Force -Path apps/web/dist | Out-Null
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  e2e:
+    name: Headless Chrome E2E Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build web frontend
+        run: |
+          npm --prefix apps/web ci
+          npm --prefix apps/web run build
+      - name: Build weather-server binary
+        run: cargo build -p weather-server
+      - name: Run headless Chrome smoke suite
+        run: node tests/e2e/smoke.mjs

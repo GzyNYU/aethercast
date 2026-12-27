@@ -5,6 +5,7 @@ import { MobileCitiesSheet } from './components/MobileCitiesSheet';
 import { Sidebar } from './components/Sidebar';
 import { SourceAuditDrawer } from './components/SourceAuditDrawer';
 import { usePullToRefresh } from './lib/gestures';
+import { isDemoMode } from './lib/demoTransport';
 import { isMacDesktopShell, isMacOS, isTouchDevice } from './lib/platform';
 import type { UnitSystem } from './lib/types';
 import { cityDisplayName } from './lib/units';
@@ -45,6 +46,7 @@ export const App: React.FC = () => {
   } = useWeatherStore();
 
   const [citiesSheetOpen, setCitiesSheetOpen] = useState(false);
+  const [demoBannerOpen, setDemoBannerOpen] = useState(() => isDemoMode());
 
   useEffect(() => {
     init();
@@ -234,6 +236,33 @@ export const App: React.FC = () => {
             </button>
           </div>
         </header>
+
+        {demoBannerOpen && (
+          <div className="bg-gradient-to-r from-sky-500/20 via-violet-500/20 to-pink-500/20 border-b border-sky-400/25 px-4 py-1.5 flex items-center justify-between gap-3 text-[11px] sm:text-xs">
+            <span className="truncate text-sky-200">
+              {lang === 'zh'
+                ? '交互式在线演示（真实多源快照）· 下载原生客户端获取实时自动刷新'
+                : 'Interactive Live Demo (Real Multi-Source Snapshots) · Download native app for live auto-refresh'}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="https://github.com/GzyNYU/aethercast/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/40 text-sky-200 font-semibold border border-sky-400/40"
+              >
+                {lang === 'zh' ? '下载客户端' : 'Download'}
+              </a>
+              <button
+                onClick={() => setDemoBannerOpen(false)}
+                className="text-slate-400 hover:text-slate-200 cursor-pointer px-1"
+                aria-label="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {(pull > 0 || refreshing) && (
           <div

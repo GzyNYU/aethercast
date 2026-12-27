@@ -121,7 +121,7 @@ export const TelemetrySettingsView: React.FC = () => {
 
   const handleTestNotif = async () => {
     await transport.sendNativeNotification(
-      'AetherCast Weather Visualizer v2.3',
+      'AetherCast Weather Visualizer v2.4',
       lang === 'zh' ? '系统原生极端天气与自定义规则通知通道测试正常！' : 'Native weather alert notification channel is working!'
     );
     notify(lang === 'zh' ? '已发送系统原生通知测试' : 'Sent test native notification');

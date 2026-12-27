@@ -44,6 +44,14 @@ pub fn wet_bulb_c(temp_c: f64, rh_pct: f64) -> f64 {
     tw.min(temp_c)
 }
 
+/// Outdoor Wet-Bulb Globe Temperature (WBGT) heat-stress estimate in °C.
+/// Approximates globe temperature `Tg` from UV radiation load attenuated by wind speed.
+pub fn wbgt_c(temp_c: f64, rh_pct: f64, wind_ms: f64, uv_index: f64) -> f64 {
+    let tw = wet_bulb_c(temp_c, rh_pct);
+    let tg = temp_c + (uv_index.clamp(0.0, 12.0) * 0.75) / (1.0 + 0.15 * wind_ms.max(0.0));
+    (0.7 * tw + 0.2 * tg + 0.1 * temp_c).clamp(-50.0, 55.0)
+}
+
 /// Apparent / Feels-Like temperature (°C):
 /// - Wind Chill for T <= 10°C and wind > 1.34 m/s (4.8 km/h)
 /// - NOAA Rothfusz Heat Index for T >= 27°C and RH >= 40%

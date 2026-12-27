@@ -6,8 +6,8 @@ use crate::providers::aux_feeds::{
 };
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
-    fetch_air_quality, fetch_elevation, fetch_open_meteo_batch, model_param_for_provider_id,
-    search_cities,
+    fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_open_meteo_batch,
+    model_param_for_provider_id, search_cities,
 };
 use crate::providers::{build_default_providers, FetchContext, ProviderMeta, WeatherProvider};
 use crate::resilience::ResilienceHub;
@@ -279,11 +279,16 @@ impl WeatherEngine {
                 Duration::from_millis(2200),
                 fetch_nearest_metar(&aux_client, aux_lat, aux_lon),
             );
-            let (aqi_r, nws_r, metar_r) = tokio::join!(aqi_f, nws_f, metar_f);
+            let ens_f = tokio::time::timeout(
+                Duration::from_millis(4500),
+                fetch_ecmwf_ensemble(&aux_client, aux_lat, aux_lon, forecast_days.min(7)),
+            );
+            let (aqi_r, nws_r, metar_r, ens_r) = tokio::join!(aqi_f, nws_f, metar_f, ens_f);
             (
                 aqi_r.unwrap_or_else(|_| Err(anyhow!("AQI timeout"))),
                 nws_r.unwrap_or_default(),
                 metar_r.ok().flatten(),
+                ens_r.ok().and_then(|r| r.ok()),
             )
         });
 
@@ -560,6 +565,7 @@ impl WeatherEngine {
                             divergence_alerts: partial_fusion.divergence_alerts,
                             provider_statuses: statuses.clone(),
                             metar_observation: None,
+                            ensemble: None,
                         });
                     }
                 }
@@ -587,9 +593,9 @@ impl WeatherEngine {
             .cloned()
             .ok_or_else(|| anyhow!("Fusion produced empty timeline"))?;
 
-        let (aqi_res, nws_alerts, metar_obs) = aux_handle
+        let (aqi_res, nws_alerts, metar_obs, ensemble) = aux_handle
             .await
-            .unwrap_or((Err(anyhow!("aux join failed")), vec![], None));
+            .unwrap_or((Err(anyhow!("aux join failed")), vec![], None, None));
         let aqi = aqi_res.ok();
 
         let mut all_alerts = nws_alerts;
@@ -617,6 +623,7 @@ impl WeatherEngine {
             divergence_alerts: fusion.divergence_alerts,
             provider_statuses: statuses,
             metar_observation: metar_obs,
+            ensemble,
         };
 
         if let Some(ref mut cb) = on_progress {

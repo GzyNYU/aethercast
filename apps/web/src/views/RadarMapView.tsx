@@ -94,8 +94,10 @@ export const RadarMapView: React.FC = () => {
   const markersRef = useRef<maplibregl.Marker[]>([]);
 
   const [basemapMode, setBasemapMode] = useState<BasemapMode>(theme === 'light' ? 'light' : 'dark');
+  const [timelineMode, setTimelineMode] = useState<'radar' | 'forecast'>('radar');
   const [radar, setRadar] = useState<RadarFrames | null>(null);
   const [frameIdx, setFrameIdx] = useState(0);
+  const [forecastHourIdx, setForecastHourIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [opacity, setOpacity] = useState(0.68);
   const [showRadar, setShowRadar] = useState(true);
@@ -191,10 +193,17 @@ export const RadarMapView: React.FC = () => {
       el.appendChild(nameSpan);
 
       if (cached) {
+        const pt = timelineMode === 'forecast' ? cached.hourly[Math.min(forecastHourIdx, cached.hourly.length - 1)] : cached.current;
         const tempSpan = document.createElement('span');
         tempSpan.style.cssText = 'color:#38bdf8;font-family:monospace';
-        tempSpan.textContent = formatTemp(cached.current.temp_c, unit, 0);
+        tempSpan.textContent = formatTemp(pt?.temp_c ?? cached.current.temp_c, unit, 0);
         el.appendChild(tempSpan);
+        if (timelineMode === 'forecast' && pt && pt.precip_mm >= 0.2) {
+          const rainSpan = document.createElement('span');
+          rainSpan.style.cssText = 'color:#22d3ee;font-size:10px';
+          rainSpan.textContent = `${pt.precip_mm.toFixed(1)}mm`;
+          el.appendChild(rainSpan);
+        }
       }
 
       el.addEventListener('click', (e) => {
@@ -214,7 +223,7 @@ export const RadarMapView: React.FC = () => {
       const marker = new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
       markersRef.current.push(marker);
     }
-  }, [cities, reportCache, unit, lang, styleEpoch]);
+  }, [cities, reportCache, unit, lang, styleEpoch, timelineMode, forecastHourIdx]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -223,7 +232,7 @@ export const RadarMapView: React.FC = () => {
     const applyLayer = () => {
       if (map.getLayer('rainviewer-layer')) map.removeLayer('rainviewer-layer');
       if (map.getSource('rainviewer')) map.removeSource('rainviewer');
-      if (!showRadar || !allFrames.length) return;
+      if (!showRadar || timelineMode !== 'radar' || !allFrames.length) return;
       const frame = allFrames[Math.min(frameIdx, allFrames.length - 1)];
       if (!frame) return;
 
@@ -254,7 +263,7 @@ export const RadarMapView: React.FC = () => {
     } else {
       map.once('style.load', applyLayer);
     }
-  }, [frameIdx, allFrames.length, opacity, radar, styleEpoch, showRadar]);
+  }, [frameIdx, allFrames.length, opacity, radar, styleEpoch, showRadar, timelineMode]);
 
   useEffect(() => {
     const canvas = windCanvasRef.current;
@@ -273,8 +282,12 @@ export const RadarMapView: React.FC = () => {
     ro.observe(canvas);
 
     const windReport = pinReport ?? report;
-    const spd = Math.max(1.2, Math.min(18, windReport?.current.wind_speed_ms ?? 3.5));
-    const dirDeg = windReport?.current.wind_dir_deg ?? 285;
+    const windPt =
+      timelineMode === 'forecast' && windReport?.hourly.length
+        ? windReport.hourly[Math.min(forecastHourIdx, windReport.hourly.length - 1)]
+        : windReport?.current;
+    const spd = Math.max(1.2, Math.min(18, windPt?.wind_speed_ms ?? 3.5));
+    const dirDeg = windPt?.wind_dir_deg ?? 285;
     const rad = ((dirDeg + 180) * Math.PI) / 180;
     const vxBase = Math.sin(rad) * (0.45 + spd * 0.22);
     const vyBase = -Math.cos(rad) * (0.45 + spd * 0.22);
@@ -327,17 +340,30 @@ export const RadarMapView: React.FC = () => {
       ro.disconnect();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [showWindParticles, pinReport, report, basemapMode]);
+  }, [showWindParticles, pinReport, report, basemapMode, timelineMode, forecastHourIdx]);
 
   useEffect(() => {
-    if (!playing || allFrames.length < 2) return;
+    if (!playing) return;
+    if (timelineMode === 'radar') {
+      if (allFrames.length < 2) return;
+      const timer = setInterval(() => {
+        setFrameIdx((idx) => (idx + 1) % allFrames.length);
+      }, 650);
+      return () => clearInterval(timer);
+    }
+    const maxHours = Math.min(48, report?.hourly.length ?? 48);
+    if (maxHours < 2) return;
     const timer = setInterval(() => {
-      setFrameIdx((idx) => (idx + 1) % allFrames.length);
-    }, 650);
+      setForecastHourIdx((idx) => (idx + 1) % maxHours);
+    }, 600);
     return () => clearInterval(timer);
-  }, [playing, allFrames.length]);
+  }, [playing, allFrames.length, timelineMode, report?.hourly.length]);
 
   const currentFrame = allFrames[frameIdx];
+  const forecastMaxIdx = Math.max(0, Math.min(47, (report?.hourly.length ?? 48) - 1));
+  const activeForecastPt = report?.hourly.length
+    ? report.hourly[Math.min(forecastHourIdx, report.hourly.length - 1)]
+    : null;
 
   return (
     <div className="space-y-4">
@@ -356,6 +382,32 @@ export const RadarMapView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+          {/* Timeline Mode Switcher: Live Radar vs +48h Forecast */}
+          <div className="inline-flex rounded-lg p-0.5 bg-slate-900/70 border border-slate-800 text-[11px]">
+            <button
+              onClick={() => {
+                setPlaying(false);
+                setTimelineMode('radar');
+              }}
+              className={`px-2 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                timelineMode === 'radar' ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {lang === 'zh' ? '实况雷达' : 'Live Radar'}
+            </button>
+            <button
+              onClick={() => {
+                setPlaying(false);
+                setTimelineMode('forecast');
+              }}
+              className={`px-2 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                timelineMode === 'forecast' ? 'bg-violet-500 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {lang === 'zh' ? '预测 +48h' : 'Forecast +48h'}
+            </button>
+          </div>
+
           {/* Basemap Style Switcher */}
           <div className="inline-flex rounded-lg p-0.5 bg-slate-900/70 border border-slate-800 text-[11px]">
             {(
@@ -502,42 +554,101 @@ export const RadarMapView: React.FC = () => {
           </div>
         )}
 
+        {timelineMode === 'forecast' && activeForecastPt && (
+          <div className="absolute top-28 right-3 sm:right-4 z-20 glass-panel rounded-2xl px-3.5 py-2.5 border border-violet-400/40 shadow-xl text-xs space-y-1 min-w-[180px]">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-semibold text-violet-300">
+                T+{forecastHourIdx}h · {activeCity ? cityDisplayName(activeCity, lang) : ''}
+              </span>
+              <span className="tabular-nums text-[11px] text-emerald-400 font-semibold">
+                {Math.round(activeForecastPt.consensus_score)}%
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 tabular-nums">
+              <span className="text-lg font-bold">{formatTemp(activeForecastPt.temp_c, unit, 1)}</span>
+              <span className="text-[10px] text-slate-400">
+                P10–90 {formatTemp(activeForecastPt.temp_p10, unit, 0)}~{formatTemp(activeForecastPt.temp_p90, unit, 0)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+              <span>{activeForecastPt.precip_mm.toFixed(1)} mm/h</span>
+              <span>{Math.round(activeForecastPt.cloud_cover_pct)}% cloud</span>
+              <span>{Math.round(activeForecastPt.pressure_hpa)} hPa</span>
+            </div>
+          </div>
+        )}
+
         <div className="absolute bottom-3 inset-x-3 sm:bottom-4 sm:inset-x-4 z-20 glass-panel rounded-2xl px-3 py-2 sm:px-4 sm:py-3 flex items-center gap-2 sm:gap-3 border border-slate-700/60">
           <button
             onClick={() => setPlaying((p) => !p)}
-            disabled={allFrames.length < 2}
-            className="w-9 h-9 rounded-xl bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40"
+            disabled={timelineMode === 'radar' ? allFrames.length < 2 : forecastMaxIdx < 1}
+            className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 ${
+              timelineMode === 'forecast' ? 'bg-violet-500 hover:bg-violet-400' : 'bg-sky-500 hover:bg-sky-400'
+            }`}
           >
             {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
           </button>
 
           <div className="flex-1 min-w-[180px]">
-            <div className="flex items-center justify-between text-xs mb-1">
-              <span className="font-medium text-sky-300">
-                {lang === 'zh' ? 'RainViewer 实时降水雷达回波' : 'RainViewer Live Precipitation Radar'}
-              </span>
-              <span className="tabular-nums text-slate-300">
-                {currentFrame
-                  ? formatLocalTime(currentFrame.time, activeCity?.timezone || 'UTC', {
-                      month: 'numeric',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : '--:--'}
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, allFrames.length - 1)}
-              value={frameIdx}
-              onChange={(e) => {
-                setPlaying(false);
-                setFrameIdx(Number(e.target.value));
-              }}
-              className="w-full accent-sky-400 cursor-pointer"
-            />
+            {timelineMode === 'radar' ? (
+              <>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="font-medium text-sky-300">
+                    {lang === 'zh' ? 'RainViewer 实时降水雷达回波' : 'RainViewer Live Precipitation Radar'}
+                  </span>
+                  <span className="tabular-nums text-slate-300">
+                    {currentFrame
+                      ? formatLocalTime(currentFrame.time, activeCity?.timezone || 'UTC', {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '--:--'}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, allFrames.length - 1)}
+                  value={frameIdx}
+                  onChange={(e) => {
+                    setPlaying(false);
+                    setFrameIdx(Number(e.target.value));
+                  }}
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="font-medium text-violet-300">
+                    {lang === 'zh' ? `融合预报时间轴 (T+${forecastHourIdx}h / +48h)` : `Fused Forecast Timeline (T+${forecastHourIdx}h / +48h)`}
+                  </span>
+                  <span className="tabular-nums text-slate-300">
+                    {activeForecastPt
+                      ? formatLocalTime(activeForecastPt.timestamp, activeCity?.timezone || 'UTC', {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '--:--'}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={forecastMaxIdx}
+                  value={Math.min(forecastHourIdx, forecastMaxIdx)}
+                  onChange={(e) => {
+                    setPlaying(false);
+                    setForecastHourIdx(Number(e.target.value));
+                  }}
+                  className="w-full accent-violet-400 cursor-pointer"
+                />
+              </>
+            )}
           </div>
 
           <div className="hidden sm:flex flex-col gap-0.5 text-[10px] text-slate-400">

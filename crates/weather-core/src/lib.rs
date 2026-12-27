@@ -473,6 +473,7 @@ mod tests {
             divergence_alerts: vec![],
             provider_statuses: vec![],
             metar_observation: None,
+            ensemble: None,
         };
         let target_date = report.daily.get(1).map(|d| d.date.clone()).unwrap_or_default();
         let plan = build_trip_plan(
@@ -519,5 +520,66 @@ mod tests {
         );
         let all = crate::providers::build_default_providers();
         assert!(all.iter().any(|p| p.meta().id == "open_meteo_aifs"));
+    }
+
+    #[test]
+    fn test_wbgt_heat_stress_bounds() {
+        let hot_humid = crate::physics::wbgt_c(34.0, 80.0, 1.0, 9.0);
+        let cool_breezy = crate::physics::wbgt_c(12.0, 45.0, 6.0, 2.0);
+        assert!(hot_humid > 30.0 && hot_humid < 45.0, "hot_humid={hot_humid}");
+        assert!(cool_breezy < 15.0 && cool_breezy > 0.0, "cool_breezy={cool_breezy}");
+        assert!(hot_humid > cool_breezy);
+    }
+
+    #[test]
+    fn test_parse_ecmwf_ensemble_51_members() {
+        let mut hourly = serde_json::Map::new();
+        hourly.insert("time".to_string(), serde_json::json!([1700000000_i64, 1700003600_i64]));
+        hourly.insert("temperature_2m".to_string(), serde_json::json!([10.0, 12.0]));
+        for m in 1..=50 {
+            let off = (m as f64 - 25.0) * 0.1;
+            hourly.insert(
+                format!("temperature_2m_member{m:02}"),
+                serde_json::json!([10.0 + off, 12.0 + off * 1.5]),
+            );
+        }
+        let resp: crate::providers::open_meteo::OpenMeteoResponse =
+            serde_json::from_value(serde_json::json!({ "hourly": hourly })).unwrap();
+        let snap = crate::providers::open_meteo::parse_ecmwf_ensemble(&resp).unwrap();
+        assert_eq!(snap.member_count, 51);
+        assert_eq!(snap.hourly.len(), 2);
+        assert!(snap.hourly[0].p10_c < snap.hourly[0].p50_c);
+        assert!(snap.hourly[0].p50_c < snap.hourly[0].p90_c);
+        assert!(snap.hourly[1].std_c > snap.hourly[0].std_c);
+    }
+
+    #[test]
+    fn test_compute_lead_time_curves_fixture() {
+        let mut map = std::collections::HashMap::new();
+        map.insert("time".to_string(), serde_json::json!([1_i64, 2_i64, 3_i64, 4_i64]));
+        for (param, base_err) in [
+            ("ecmwf_ifs025", 0.5_f64),
+            ("ecmwf_aifs025_single", 0.4_f64),
+            ("gfs_seamless", 0.9_f64),
+            ("icon_seamless", 1.1_f64),
+        ] {
+            map.insert(
+                format!("temperature_2m_{param}"),
+                serde_json::json!([10.0, 11.0, 12.0, 13.0]),
+            );
+            for d in [1_u8, 2, 3, 5] {
+                let err = base_err * (d as f64) * 0.5;
+                map.insert(
+                    format!("temperature_2m_previous_day{d}_{param}"),
+                    serde_json::json!([10.0 + err, 11.0 + err, 12.0 + err, 13.0 + err]),
+                );
+            }
+        }
+        let curves = crate::providers::open_meteo::compute_lead_time_curves(&map);
+        assert_eq!(curves.len(), 5);
+        assert!(curves[0].is_fusion);
+        let aifs = curves.iter().find(|c| c.is_ai).unwrap();
+        assert_eq!(aifs.points.len(), 4);
+        assert!(aifs.points[3].mae_c > aifs.points[0].mae_c);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "aethercast-desktop"
-version = "2.3.1"
+version = "2.4.0"
 description = "AetherCast — Multi-Source Meteorological Data Fusion Desktop App"
 authors = ["Weather Visualizer Team"]
 edition = "2021"
@@ -24,6 +24,8 @@ tracing-subscriber = "0.3"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-geolocation = "2"

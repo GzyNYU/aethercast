@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ECBasicOption } from 'echarts/types/dist/shared';
-import { Award, CheckCircle2, Database, FlaskConical, Loader2, Play, RotateCcw, TrendingDown } from 'lucide-react';
+import { Award, CheckCircle2, Database, Download, FlaskConical, Loader2, Play, RotateCcw, TrendingDown } from 'lucide-react';
 import { transport } from '../lib/transport';
 import type { BacktestReport, SnapshotVerificationReport } from '../lib/types';
 import { cityDisplayName, convertTemp, formatLocalTime, tempUnitLabel } from '../lib/units';
@@ -16,6 +16,91 @@ export const BacktestLabView: React.FC = () => {
   const [bt, setBt] = useState<BacktestReport | null>(null);
   const [snapReport, setSnapReport] = useState<SnapshotVerificationReport | null>(null);
   const [resetNote, setResetNote] = useState<string | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+
+  const exportTextFile = async (filename: string, mime: string, content: string) => {
+    try {
+      const blob = new Blob([content], { type: mime });
+      const file = new File([blob], filename, { type: mime });
+      if (typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportNote(lang === 'zh' ? `已导出 ${filename}` : `Exported ${filename}`);
+    } catch {
+      try {
+        await navigator.clipboard.writeText(content);
+        setExportNote(lang === 'zh' ? `已复制 ${filename} 内容` : `Copied ${filename} to clipboard`);
+      } catch {
+        setExportNote(lang === 'zh' ? '导出失败' : 'Export failed');
+      }
+    }
+    setTimeout(() => setExportNote(null), 2600);
+  };
+
+  const handleExport = (fmt: 'csv' | 'json' | 'md') => {
+    if (!bt) return;
+    const base = `aethercast-backtest-${bt.city.id}-${bt.start_date}`;
+    if (fmt === 'json') {
+      exportTextFile(`${base}.json`, 'application/json;charset=utf-8', JSON.stringify(bt, null, 2));
+      return;
+    }
+    if (fmt === 'csv') {
+      const header = 'rank,model_id,display_name,is_fusion,samples,mae_c,rmse_c,crps_c,bias_c,brier_precip,skill_vs_v1_pct,learned_weight\n';
+      const rows = bt.leaderboard
+        .map((r, i) =>
+          [
+            i + 1,
+            r.model_id,
+            `"${r.display_name.replace(/"/g, '""')}"`,
+            r.is_fusion,
+            r.sample_count,
+            r.mae_temp_c,
+            r.rmse_temp_c,
+            r.crps_temp_c,
+            r.mean_bias_c,
+            r.brier_precip,
+            r.skill_vs_median_pct,
+            r.learned_weight,
+          ].join(',')
+        )
+        .join('\n');
+      exportTextFile(`${base}.csv`, 'text/csv;charset=utf-8', header + rows + '\n');
+      return;
+    }
+    const mdLines = [
+      `# AetherCast Backtest Report — ${bt.city.name}`,
+      ``,
+      `- Window: \`${bt.start_date}\` → \`${bt.end_date}\` (${bt.total_hours}h)`,
+      `- Truth: ${bt.truth_source}`,
+      `- Summary: ${bt.ablation.summary_en}`,
+      ``,
+      `## Leaderboard`,
+      ``,
+      `| # | Model / Strategy | MAE (°C) | RMSE (°C) | CRPS | Bias | Brier | vs v1 | Weight |`,
+      `| :-: | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |`,
+      ...bt.leaderboard.map(
+        (r, i) =>
+          `| ${i + 1} | ${r.display_name} | ${r.mae_temp_c.toFixed(3)} | ${r.rmse_temp_c.toFixed(3)} | ${r.crps_temp_c.toFixed(3)} | ${r.mean_bias_c > 0 ? '+' : ''}${r.mean_bias_c.toFixed(2)}° | ${r.brier_precip.toFixed(3)} | ${r.skill_vs_median_pct > 0 ? '+' : ''}${r.skill_vs_median_pct.toFixed(1)}% | ${r.is_fusion ? '—' : r.learned_weight.toFixed(2)} |`
+      ),
+    ];
+    if (bt.lead_time_curves && bt.lead_time_curves.length > 0) {
+      mdLines.push('', '## Lead-Time Skill Decay (MAE °C)', '', '| Model | Day 1 | Day 2 | Day 3 | Day 5 |', '| :--- | :-: | :-: | :-: | :-: |');
+      for (const c of bt.lead_time_curves) {
+        const byD = new Map(c.points.map((p) => [p.lead_days, p.mae_c.toFixed(2)]));
+        mdLines.push(`| ${c.display_name} | ${byD.get(1) ?? '—'} | ${byD.get(2) ?? '—'} | ${byD.get(3) ?? '—'} | ${byD.get(5) ?? '—'} |`);
+      }
+    }
+    exportTextFile(`${base}.md`, 'text/markdown;charset=utf-8', mdLines.join('\n') + '\n');
+  };
 
   useEffect(() => {
     setCityId(activeCityId);
@@ -197,8 +282,66 @@ export const BacktestLabView: React.FC = () => {
     };
   }, [bt, lang, theme]);
 
+  const leadTimeOption = useMemo<ECBasicOption | null>(() => {
+    const curves = bt?.lead_time_curves;
+    if (!curves || curves.length === 0) return null;
+    const isLight = theme === 'light';
+    const textColor = isLight ? '#334155' : '#94a3b8';
+    const splitLine = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.12)';
+    const leads = [1, 2, 3, 5];
+    const palette: Record<string, string> = {
+      fusion_multi_median: '#38bdf8',
+      open_meteo_aifs: '#ec4899',
+      open_meteo_ecmwf: '#60a5fa',
+      open_meteo_gfs: '#f59e0b',
+      open_meteo_icon: '#a78bfa',
+    };
+    return {
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        backgroundColor: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(9,15,28,0.94)',
+        borderColor: 'rgba(236,72,153,0.35)',
+        textStyle: { color: isLight ? '#0f172a' : '#e2e8f0', fontSize: 12 },
+      },
+      legend: { top: 0, type: 'scroll', textStyle: { color: textColor, fontSize: 11 } },
+      grid: { left: 48, right: 20, top: 36, bottom: 30 },
+      xAxis: {
+        type: 'category',
+        data: leads.map((d) => `Day ${d}`),
+        axisLabel: { color: textColor, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        name: 'MAE (°C)',
+        nameTextStyle: { color: textColor, fontSize: 10 },
+        axisLabel: { color: textColor, fontSize: 11, formatter: '{value}°' },
+        splitLine: { lineStyle: { color: splitLine } },
+      },
+      series: curves.map((c) => {
+        const byD = new Map(c.points.map((p) => [p.lead_days, p.mae_c]));
+        const color = palette[c.model_id] || '#94a3b8';
+        return {
+          name: c.display_name,
+          type: 'line',
+          smooth: 0.25,
+          symbolSize: c.is_fusion || c.is_ai ? 7 : 5,
+          z: c.is_fusion ? 10 : c.is_ai ? 9 : 4,
+          lineStyle: {
+            width: c.is_fusion ? 3 : c.is_ai ? 2.5 : 1.7,
+            type: c.is_fusion ? 'solid' : c.is_ai ? 'solid' : 'dashed',
+            color,
+          },
+          itemStyle: { color },
+          data: leads.map((d) => (byD.has(d) ? Number(byD.get(d)!.toFixed(2)) : null)),
+        };
+      }),
+    };
+  }, [bt, theme]);
+
   const seriesElRef = useECharts(seriesOption);
   const heatElRef = useECharts(heatOption);
+  const leadTimeElRef = useECharts(leadTimeOption);
 
   const isLight = theme === 'light';
 
@@ -208,7 +351,7 @@ export const BacktestLabView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold flex items-center gap-2">
             <FlaskConical className="w-5 h-5 text-violet-400" />
-            {lang === 'zh' ? '历史回测实验室 · 24h 谐波校准与保形验证 (v2.3)' : 'Causal Backtest Lab · 24h Harmonics & CRPS (v2.3)'}
+            {lang === 'zh' ? '历史回测实验室 · 24h 谐波校准与保形验证 (v2.4)' : 'Causal Backtest Lab · 24h Harmonics, CRPS & Lead-Time (v2.4)'}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === 'zh'
@@ -345,7 +488,22 @@ export const BacktestLabView: React.FC = () => {
                   {lang === 'zh' ? '动态权重 + 24h 谐波 + α 已落库' : 'Weights, Harmonics & α Saved'}
                 </span>
               )}
+              <div className="inline-flex items-center gap-1.5">
+                {(['csv', 'json', 'md'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    onClick={() => handleExport(fmt)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium glass-card hover:border-sky-400/50 text-slate-300 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 text-sky-400" />
+                    {fmt.toUpperCase()}
+                  </button>
+                ))}
+              </div>
             </div>
+            {exportNote && (
+              <div className="text-[11px] text-emerald-400">{exportNote}</div>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="glass-card rounded-xl p-3.5">
@@ -442,7 +600,15 @@ export const BacktestLabView: React.FC = () => {
                       }`}
                     >
                       <span className={row.model_id === 'fusion_v2_huber' ? 'text-sky-300 font-semibold' : ''}>
-                        {row.display_name}
+                        {row.model_id === 'fusion_v2_huber'
+                          ? lang === 'zh'
+                            ? row.display_name
+                            : 'v2 Dynamic Huber + 24h Harmonic'
+                          : row.model_id === 'baseline_v1_median'
+                          ? lang === 'zh'
+                            ? row.display_name
+                            : 'v1 Static Median Baseline'
+                          : row.display_name}
                       </span>
                       {row.model_id === 'open_meteo_aifs' && (
                         <span className="ml-1.5 inline-block text-[9px] px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-300 border border-pink-500/40 font-semibold align-middle">
@@ -494,6 +660,22 @@ export const BacktestLabView: React.FC = () => {
               <div ref={heatElRef} className="w-full h-[300px]" />
             </div>
           </div>
+
+          {bt.lead_time_curves && bt.lead_time_curves.length > 0 && (
+            <div className="glass-card rounded-2xl p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h3 className="font-semibold text-sm">
+                  {lang === 'zh'
+                    ? '多提前期预报衰减曲线（Day 1 → Day 5 · AI 大模型 vs 物理模式）'
+                    : 'Lead-Time Skill Decay Curve (Day 1 → Day 5 · AI vs Physics)'}
+                </h3>
+                <span className="text-[11px] text-slate-400">
+                  {lang === 'zh' ? '数据来源：Open-Meteo Previous Runs API' : 'Source: Open-Meteo Previous Runs API'}
+                </span>
+              </div>
+              <div ref={leadTimeElRef} className="w-full h-[290px]" />
+            </div>
+          )}
         </>
       )}
     </div>

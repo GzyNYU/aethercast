@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { isDemoMode } from '../lib/demoTransport';
 import { transport } from '../lib/transport';
 import type { ActiveView, City, FusedHourlyPoint, FusedWeatherReport, Lang, UnitSystem } from '../lib/types';
 
@@ -40,7 +41,7 @@ export const useWeatherStore = create<WeatherStore>()(
   persist(
     (set, get) => ({
       cities: [],
-      activeCityId: 'city-beijing',
+      activeCityId: isDemoMode() ? 'city-london' : 'city-beijing',
       activeView: 'cockpit',
       report: null,
       reportCache: {},
@@ -48,9 +49,9 @@ export const useWeatherStore = create<WeatherStore>()(
       isProgressive: false,
       error: null,
       unit: 'metric',
-      lang: 'zh',
+      lang: isDemoMode() ? 'en' : 'zh',
       theme: 'dark',
-      experienceMode: 'simple',
+      experienceMode: isDemoMode() ? 'pro' : 'simple',
       selectedAuditHour: null,
       searchOpen: false,
 

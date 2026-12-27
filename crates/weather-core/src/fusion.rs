@@ -1,6 +1,6 @@
 use crate::physics::{
     dew_point_c, feels_like_c, is_daytime_utc, lapse_rate_adjust, pchip_interpolate,
-    sunrise_sunset_utc, vpd_kpa, wet_bulb_c,
+    sunrise_sunset_utc, vpd_kpa, wbgt_c, wet_bulb_c,
 };
 use crate::types::{
     AirQualitySnapshot, CanonicalCondition, City, ConsensusTier, CustomAlertRule, DivergenceAlert,
@@ -622,6 +622,7 @@ pub fn fuse_forecasts(
         let feels_like = feels_like_c(temp_c, humidity_pct, wind_speed_ms);
         let dew_point = dew_point_c(temp_c, humidity_pct);
         let wet_bulb = wet_bulb_c(temp_c, humidity_pct);
+        let wbgt = wbgt_c(temp_c, humidity_pct, wind_speed_ms, uv_index);
         let vpd = vpd_kpa(temp_c, humidity_pct);
 
         let temp_penalty = (temp_spread_std * 11.0).min(55.0);
@@ -661,6 +662,7 @@ pub fn fuse_forecasts(
             feels_like_c: round2(feels_like),
             dew_point_c: round2(dew_point),
             wet_bulb_c: round2(wet_bulb),
+            wbgt_c: round2(wbgt),
             vpd_kpa: round2(vpd),
             humidity_pct: round1(humidity_pct),
             pressure_hpa: round1(pressure_hpa),

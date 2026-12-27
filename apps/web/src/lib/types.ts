@@ -74,6 +74,7 @@ export interface FusedHourlyPoint {
   feels_like_c: number;
   dew_point_c: number;
   wet_bulb_c: number;
+  wbgt_c?: number;
   vpd_kpa: number;
   humidity_pct: number;
   pressure_hpa: number;
@@ -217,6 +218,21 @@ export interface ProviderRunStatus {
   error: string | null;
 }
 
+export interface EnsembleHourlySpread {
+  timestamp: number;
+  member_count: number;
+  p10_c: number;
+  p50_c: number;
+  p90_c: number;
+  std_c: number;
+}
+
+export interface EnsembleSnapshot {
+  model: string;
+  member_count: number;
+  hourly: EnsembleHourlySpread[];
+}
+
 export interface FusedWeatherReport {
   city: City;
   fetched_at_utc: number;
@@ -234,6 +250,7 @@ export interface FusedWeatherReport {
   divergence_alerts: DivergenceAlert[];
   provider_statuses: ProviderRunStatus[];
   metar_observation: MetarObservation | null;
+  ensemble?: EnsembleSnapshot | null;
 }
 
 export interface ProviderTelemetry {
@@ -335,6 +352,22 @@ export interface AblationSummary {
   summary_en: string;
 }
 
+export interface LeadTimeCurvePoint {
+  lead_days: number;
+  mae_c: number;
+  rmse_c: number;
+  bias_c: number;
+  sample_count: number;
+}
+
+export interface LeadTimeModelCurve {
+  model_id: string;
+  display_name: string;
+  is_ai: boolean;
+  is_fusion: boolean;
+  points: LeadTimeCurvePoint[];
+}
+
 export interface BacktestReport {
   city: City;
   start_date: string;
@@ -346,6 +379,7 @@ export interface BacktestReport {
   bias_by_hour: HourlyBiasRow[];
   ablation: AblationSummary;
   weights_updated: boolean;
+  lead_time_curves?: LeadTimeModelCurve[];
 }
 
 export interface LeadTimeBucketMetric {

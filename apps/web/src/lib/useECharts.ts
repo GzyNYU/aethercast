@@ -25,8 +25,8 @@ echarts.use([
 export { echarts };
 
 /**
- * Shared tree-shaken ECharts hook with ResizeObserver (handles sidebar toggles,
- * split-screen, and responsive container changes reliably without leaks).
+ * Shared tree-shaken ECharts hook with ResizeObserver and lazy container support
+ * (handles conditionally rendered containers like Backtest Lab after data arrives).
  */
 export function useECharts(
   option: ECBasicOption | null,
@@ -34,36 +34,50 @@ export function useECharts(
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const roRef = useRef<ResizeObserver | null>(null);
   const onClickRef = useRef(onClick);
   onClickRef.current = onClick;
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
-    const chart = echarts.init(el);
-    chartRef.current = chart;
+    if (!el || !option) return;
 
-    chart.on('click', (params) => {
-      onClickRef.current?.(params as { dataIndex?: number });
-    });
+    if (!chartRef.current || chartRef.current.getDom() !== el) {
+      if (roRef.current) {
+        roRef.current.disconnect();
+        roRef.current = null;
+      }
+      if (chartRef.current) {
+        chartRef.current.dispose();
+        chartRef.current = null;
+      }
+      const chart = echarts.init(el);
+      chartRef.current = chart;
+      chart.on('click', (params) => {
+        onClickRef.current?.(params as { dataIndex?: number });
+      });
+      const ro = new ResizeObserver(() => {
+        chart.resize();
+      });
+      ro.observe(el);
+      roRef.current = ro;
+    }
 
-    const ro = new ResizeObserver(() => {
-      chart.resize();
-    });
-    ro.observe(el);
-
-    return () => {
-      ro.disconnect();
-      chart.dispose();
-      chartRef.current = null;
-    };
-  }, []);
+    chartRef.current.setOption(option, true);
+  }, [option]);
 
   useEffect(() => {
-    if (chartRef.current && option) {
-      chartRef.current.setOption(option, true);
-    }
-  }, [option]);
+    return () => {
+      if (roRef.current) {
+        roRef.current.disconnect();
+        roRef.current = null;
+      }
+      if (chartRef.current) {
+        chartRef.current.dispose();
+        chartRef.current = null;
+      }
+    };
+  }, []);
 
   return containerRef;
 }

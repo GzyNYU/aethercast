@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { demoTransport, isDemoMode } from './demoTransport';
 import { isTauri } from './platform';
 import type {
   BacktestReport,
@@ -15,6 +16,13 @@ import type {
   TripPlanRequest,
   UnitSystem,
 } from './types';
+
+export interface UpdateCheckResult {
+  available: boolean;
+  version: string | null;
+  body: string | null;
+  current_version: string;
+}
 
 /** Returns true when running inside a Tauri native shell (desktop or mobile). */
 export function isDesktopRuntime(): boolean {
@@ -45,16 +53,25 @@ async function httpJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const transport = {
   async listCities(): Promise<City[]> {
+    if (isDemoMode()) return demoTransport.listCities();
     if (isDesktopRuntime()) return invoke<City[]>('list_cities');
     return httpJson<City[]>('/api/cities');
   },
 
   async addCity(city: City): Promise<City[]> {
+    if (isDemoMode()) {
+      const list = await demoTransport.listCities();
+      return list.some((c) => c.id === city.id) ? list : [...list, city];
+    }
     if (isDesktopRuntime()) return invoke<City[]>('add_city', { city });
     return httpJson<City[]>('/api/cities', { method: 'POST', body: JSON.stringify(city) });
   },
 
   async reorderCities(orderedIds: string[]): Promise<City[]> {
+    if (isDemoMode()) {
+      const list = await demoTransport.listCities();
+      return orderedIds.map((id) => list.find((c) => c.id === id)).filter((x): x is City => !!x);
+    }
     if (isDesktopRuntime()) return invoke<City[]>('reorder_cities', { orderedIds });
     return httpJson<City[]>('/api/cities/reorder', {
       method: 'POST',
@@ -63,11 +80,25 @@ export const transport = {
   },
 
   async removeCity(cityId: string): Promise<City[]> {
+    if (isDemoMode()) {
+      const list = await demoTransport.listCities();
+      return list.filter((c) => c.id !== cityId);
+    }
     if (isDesktopRuntime()) return invoke<City[]>('remove_city', { cityId });
     return httpJson<City[]>(`/api/cities/${encodeURIComponent(cityId)}`, { method: 'DELETE' });
   },
 
   async searchCities(query: string, lang: string): Promise<City[]> {
+    if (isDemoMode()) {
+      const list = await demoTransport.listCities();
+      const q = query.trim().toLowerCase();
+      return list.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          (c.local_name ?? '').toLowerCase().includes(q) ||
+          c.country.toLowerCase().includes(q)
+      );
+    }
     if (isDesktopRuntime()) return invoke<City[]>('search_cities', { query, lang });
     return httpJson<City[]>(
       `/api/cities/search?q=${encodeURIComponent(query)}&lang=${encodeURIComponent(lang)}`
@@ -83,6 +114,12 @@ export const transport = {
     onUpdate: (report: FusedWeatherReport) => void,
     signal?: AbortSignal
   ): Promise<FusedWeatherReport> {
+    if (isDemoMode()) {
+      const report = await demoTransport.fetchCityWeather(cityId);
+      if (!signal?.aborted) onUpdate(report);
+      return report;
+    }
+
     if (isDesktopRuntime()) {
       const unlisten = await listen<FusedWeatherReport>('weather-fusion-progress', (ev) => {
         if (!signal?.aborted && ev.payload.city.id === cityId) {
@@ -175,6 +212,7 @@ export const transport = {
     name?: string,
     days = 5
   ): Promise<FusedWeatherReport> {
+    if (isDemoMode()) return demoTransport.fetchPointWeather(lat, lon, name);
     if (isDesktopRuntime()) {
       return invoke<FusedWeatherReport>('fetch_point_weather', { lat, lon, name: name ?? null, days });
     }
@@ -188,6 +226,7 @@ export const transport = {
   },
 
   async compareCities(cityIds: string[], days = 5): Promise<FusedWeatherReport[]> {
+    if (isDemoMode()) return demoTransport.compareCities(cityIds);
     if (isDesktopRuntime()) {
       return invoke<FusedWeatherReport[]>('compare_cities', { cityIds, days });
     }
@@ -198,11 +237,13 @@ export const transport = {
   },
 
   async getRadarFrames(): Promise<RadarFrames> {
+    if (isDemoMode()) return demoTransport.getRadarFrames();
     if (isDesktopRuntime()) return invoke<RadarFrames>('get_radar_frames');
     return httpJson<RadarFrames>('/api/radar/frames');
   },
 
   async runBacktest(cityId: string, days = 7): Promise<BacktestReport> {
+    if (isDemoMode()) return demoTransport.runBacktest(cityId);
     if (isDesktopRuntime()) return invoke<BacktestReport>('run_backtest', { cityId, days });
     return httpJson<BacktestReport>(`/api/backtest/${encodeURIComponent(cityId)}?days=${days}`, {
       method: 'POST',
@@ -210,6 +251,7 @@ export const transport = {
   },
 
   async resetCityPriors(cityId: string): Promise<void> {
+    if (isDemoMode()) return;
     if (isDesktopRuntime()) {
       await invoke('reset_city_priors', { cityId });
       return;
@@ -218,11 +260,15 @@ export const transport = {
   },
 
   async verifyCitySnapshots(cityId: string): Promise<SnapshotVerificationReport> {
-    if (isDesktopRuntime()) return invoke<SnapshotVerificationReport>('verify_city_snapshots', { cityId });
+    if (isDemoMode()) return demoTransport.verifyCitySnapshots(cityId);
+    if (isDesktopRuntime()) {
+      return invoke<SnapshotVerificationReport>('verify_city_snapshots', { cityId });
+    }
     return httpJson<SnapshotVerificationReport>(`/api/backtest/${encodeURIComponent(cityId)}/snapshots`);
   },
 
   async planTrip(req: TripPlanRequest): Promise<TripPlanReport> {
+    if (isDemoMode()) return demoTransport.planTrip(req);
     if (isDesktopRuntime()) return invoke<TripPlanReport>('plan_trip', { req });
     return httpJson<TripPlanReport>('/api/planner/trip', {
       method: 'POST',
@@ -231,11 +277,13 @@ export const transport = {
   },
 
   async getTelemetry(): Promise<ProviderTelemetry[]> {
+    if (isDemoMode()) return demoTransport.getTelemetry();
     if (isDesktopRuntime()) return invoke<ProviderTelemetry[]>('get_telemetry');
     return httpJson<ProviderTelemetry[]>('/api/telemetry');
   },
 
   async updateProviderConfig(upd: ProviderConfigUpdate): Promise<ProviderTelemetry[]> {
+    if (isDemoMode()) return demoTransport.getTelemetry();
     if (isDesktopRuntime()) return invoke<ProviderTelemetry[]>('update_provider_config', { upd });
     return httpJson<ProviderTelemetry[]>('/api/providers/config', {
       method: 'POST',
@@ -244,6 +292,7 @@ export const transport = {
   },
 
   async clearCache(): Promise<void> {
+    if (isDemoMode()) return;
     if (isDesktopRuntime()) {
       await invoke('clear_cache');
       return;
@@ -252,22 +301,26 @@ export const transport = {
   },
 
   async listAlertRules(cityId?: string): Promise<CustomAlertRule[]> {
+    if (isDemoMode()) return demoTransport.listAlertRules();
     if (isDesktopRuntime()) return invoke<CustomAlertRule[]>('list_alert_rules', { cityId: cityId ?? null });
     const qs = cityId ? `?city_id=${encodeURIComponent(cityId)}` : '';
     return httpJson<CustomAlertRule[]>(`/api/alerts/rules${qs}`);
   },
 
   async upsertAlertRule(rule: CustomAlertRule): Promise<CustomAlertRule[]> {
+    if (isDemoMode()) return demoTransport.upsertAlertRule(rule);
     if (isDesktopRuntime()) return invoke<CustomAlertRule[]>('upsert_alert_rule', { rule });
     return httpJson<CustomAlertRule[]>('/api/alerts/rules', { method: 'POST', body: JSON.stringify(rule) });
   },
 
   async deleteAlertRule(id: string): Promise<CustomAlertRule[]> {
+    if (isDemoMode()) return demoTransport.deleteAlertRule(id);
     if (isDesktopRuntime()) return invoke<CustomAlertRule[]>('delete_alert_rule', { id });
     return httpJson<CustomAlertRule[]>(`/api/alerts/rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   async sendNativeNotification(title: string, body: string): Promise<void> {
+    if (isDemoMode()) return;
     if (isDesktopRuntime()) {
       await invoke('send_native_notification', { title, body });
     } else if ('Notification' in window) {
@@ -283,5 +336,17 @@ export const transport = {
   async subscribeTrayRefresh(cb: () => void): Promise<() => void> {
     if (!isDesktopRuntime()) return () => {};
     return listen('tray-refresh-requested', () => cb());
+  },
+
+  async checkForUpdate(): Promise<UpdateCheckResult> {
+    if (!isDesktopRuntime()) {
+      return { available: false, version: null, body: null, current_version: '2.4.0' };
+    }
+    return invoke<UpdateCheckResult>('check_for_update');
+  },
+
+  async installUpdate(): Promise<void> {
+    if (!isDesktopRuntime()) return;
+    await invoke('install_update');
   },
 };

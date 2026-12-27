@@ -1,0 +1,225 @@
+import { execSync, spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const REPO_DIR = process.cwd();
+const SERVER_BIN = process.env.SERVER_BIN || path.join(REPO_DIR, 'target/debug/weather-server');
+const SERVER_PORT = Number(process.env.E2E_PORT || 19798);
+const CDP_PORT = Number(process.env.E2E_CDP_PORT || 19228);
+const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
+const DB_PATH = path.join(os.tmpdir(), `aethercast-e2e-${Date.now()}.db`);
+const CHROME_DIR = path.join(os.tmpdir(), `aethercast-chrome-e2e-${Date.now()}`);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function findChrome() {
+  if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
+  const candidates = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ];
+  for (const c of candidates) {
+    try {
+      execSync(`test -x "${c}"`, { stdio: 'ignore' });
+      return c;
+    } catch {}
+  }
+  for (const name of ['google-chrome', 'chromium', 'chromium-browser']) {
+    try {
+      const p = execSync(`which ${name}`, { encoding: 'utf8' }).trim();
+      if (p) return p;
+    } catch {}
+  }
+  throw new Error('No Chrome/Chromium binary found (set CHROME_BIN)');
+}
+
+async function waitForHttp(url, timeoutMs = 20000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return res;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.errors = [];
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve, { once: true });
+      this.ws.addEventListener('error', reject, { once: true });
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const desc = msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text;
+        this.errors.push(String(desc));
+      }
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      }
+    });
+  }
+
+  async send(method, params = {}) {
+    await this.ready;
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    return r.result?.value;
+  }
+
+  close() {
+    try { this.ws.close(); } catch {}
+  }
+}
+
+async function main() {
+  const chromeBin = findChrome();
+  console.log('[e2e] Using server:', SERVER_BIN);
+  console.log('[e2e] Using chrome:', chromeBin);
+
+  const server = spawn(SERVER_BIN, [], {
+    cwd: REPO_DIR,
+    env: {
+      ...process.env,
+      PORT: String(SERVER_PORT),
+      AETHERCAST_DB_PATH: DB_PATH,
+      AETHERCAST_DISABLE_KEYRING: '1',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let chrome = null;
+  let cdp = null;
+
+  try {
+    const healthRes = await waitForHttp(`${SERVER_URL}/api/health`, 20000);
+    const health = await healthRes.json();
+    console.log('[e2e] /api/health:', JSON.stringify(health));
+    if (health.status !== 'ok') throw new Error('Health check failed');
+
+    const citiesRes = await fetch(`${SERVER_URL}/api/cities`);
+    const cities = await citiesRes.json();
+    console.log('[e2e] /api/cities count:', cities.length);
+    if (!Array.isArray(cities) || cities.length < 4) {
+      throw new Error(`Expected >= 4 default cities, got ${cities?.length}`);
+    }
+
+    chrome = spawn(
+      chromeBin,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        `--remote-debugging-port=${CDP_PORT}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        `--user-data-dir=${CHROME_DIR}`,
+        'about:blank',
+      ],
+      { stdio: ['ignore', 'ignore', 'pipe'] }
+    );
+
+    await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/version`, 15000);
+    const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
+    const page = targets.find((t) => t.type === 'page') || targets[0];
+    cdp = new CDPClient(page.webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
+    await cdp.send('Page.navigate', { url: SERVER_URL });
+    await sleep(600);
+    await cdp.eval(`localStorage.setItem('aethercast-v2-prefs', JSON.stringify({
+      state: { unit: 'metric', lang: 'en', theme: 'dark', experienceMode: 'pro', activeCityId: 'city-london' },
+      version: 0
+    }));`);
+
+    // 1. Check Cockpit view renders cleanly
+    await cdp.send('Page.navigate', { url: `${SERVER_URL}/?city=city-london&view=cockpit` });
+    let loaded = false;
+    for (let i = 0; i < 40; i++) {
+      const state = await cdp.eval(`({
+        hasNav: document.body.innerText.includes('Backtest Lab'),
+        hasCity: document.body.innerText.includes('London'),
+        hasTempOrErr: /\\d+(\\.\\d+)?°C|Failed to load/.test(document.body.innerText),
+        canvasCount: document.querySelectorAll('canvas').length,
+      })`);
+      if (state?.hasNav && state?.hasCity && state?.hasTempOrErr) {
+        console.log('[e2e] Cockpit OK:', JSON.stringify(state));
+        loaded = true;
+        break;
+      }
+      await sleep(500);
+    }
+    if (!loaded) {
+      const snap = await cdp.eval(`document.body?.innerText?.slice(0, 400) || ''`).catch(() => '');
+      throw new Error(`Cockpit view failed to render within 20s.\nText: ${snap}\nErrors: ${cdp.errors.join(' | ')}`);
+    }
+
+    // 2. Navigate across primary tabs and assert each renders with 0 uncaught errors
+    const views = [
+      { label: 'Compare', expectText: 'Compare' },
+      { label: 'Backtest Lab', expectText: 'Backtest' },
+      { label: 'Trip Planner', expectText: 'Trip' },
+      { label: 'Telemetry', expectText: 'Telemetry' },
+    ];
+    for (const v of views) {
+      const clicked = await cdp.eval(`(() => {
+        const btns = Array.from(document.querySelectorAll('aside button'));
+        const btn = btns.find(b => b.innerText.trim().includes(${JSON.stringify(v.label)}));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`);
+      if (!clicked) throw new Error(`Sidebar button not found: ${v.label}`);
+      await sleep(900);
+      const ok = await cdp.eval(`document.body.innerText.includes(${JSON.stringify(v.expectText)}) && document.body.innerText.length > 200`);
+      if (!ok) throw new Error(`View failed to render: ${v.label}`);
+      console.log(`[e2e] View "${v.label}" OK`);
+    }
+
+    if (cdp.errors.length > 0) {
+      throw new Error(`Uncaught JS exceptions detected:\n${cdp.errors.join('\n')}`);
+    }
+    console.log('[e2e] ALL SMOKE CHECKS PASSED (0 uncaught exceptions)');
+  } finally {
+    if (cdp) cdp.close();
+    if (chrome) chrome.kill('SIGTERM');
+    server.kill('SIGTERM');
+    await sleep(300);
+    await fs.rm(DB_PATH, { force: true }).catch(() => {});
+    await fs.rm(`${DB_PATH}-wal`, { force: true }).catch(() => {});
+    await fs.rm(`${DB_PATH}-shm`, { force: true }).catch(() => {});
+    await fs.rm(CHROME_DIR, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+main().catch((err) => {
+  console.error('[e2e] FAILED:', err);
+  process.exit(1);
+});

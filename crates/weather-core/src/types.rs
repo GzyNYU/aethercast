@@ -268,6 +268,8 @@ pub struct FusedHourlyPoint {
     pub feels_like_c: f64,
     pub dew_point_c: f64,
     pub wet_bulb_c: f64,
+    #[serde(default)]
+    pub wbgt_c: f64,
     pub vpd_kpa: f64,
     pub humidity_pct: f64,
     pub pressure_hpa: f64,
@@ -363,6 +365,23 @@ pub struct TriggeredCustomAlert {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnsembleHourlySpread {
+    pub timestamp: i64,
+    pub member_count: usize,
+    pub p10_c: f64,
+    pub p50_c: f64,
+    pub p90_c: f64,
+    pub std_c: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnsembleSnapshot {
+    pub model: String,
+    pub member_count: usize,
+    pub hourly: Vec<EnsembleHourlySpread>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FusedWeatherReport {
     pub city: City,
     pub fetched_at_utc: i64,
@@ -380,6 +399,8 @@ pub struct FusedWeatherReport {
     pub divergence_alerts: Vec<DivergenceAlert>,
     pub provider_statuses: Vec<ProviderRunStatus>,
     pub metar_observation: Option<MetarObservation>,
+    #[serde(default)]
+    pub ensemble: Option<EnsembleSnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -490,6 +511,24 @@ pub struct AblationSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeadTimeCurvePoint {
+    pub lead_days: u8,
+    pub mae_c: f64,
+    pub rmse_c: f64,
+    pub bias_c: f64,
+    pub sample_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeadTimeModelCurve {
+    pub model_id: String,
+    pub display_name: String,
+    pub is_ai: bool,
+    pub is_fusion: bool,
+    pub points: Vec<LeadTimeCurvePoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BacktestReport {
     pub city: City,
     pub start_date: String,
@@ -501,6 +540,8 @@ pub struct BacktestReport {
     pub bias_by_hour: Vec<HourlyBiasRow>,
     pub ablation: AblationSummary,
     pub weights_updated: bool,
+    #[serde(default)]
+    pub lead_time_curves: Vec<LeadTimeModelCurve>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

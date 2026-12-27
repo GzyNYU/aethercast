@@ -5,8 +5,8 @@ startCommand:
     properties: {}
   commandFunction: |-
     () => ({
-      command: "npx",
-      args: ["-y", "aethercast-mcp"]
+      command: "aethercast-mcp",
+      args: []
     })
 build:
-  dockerfile: Dockerfile
+  dockerfile: Dockerfile.mcp

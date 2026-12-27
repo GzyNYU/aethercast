@@ -1,18 +1,19 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.gzynyu/aethercast",
+  "title": "AetherCast",
   "description": "Open-source multi-source weather fusion (global NWP + ECMWF AIFS AI + regional HRRR/AROME/UKMO + MET Norway), METAR nowcast assimilation, 51-member ENS, interactive SEP-1865 MCP App & OSRM route weather.",
   "status": "active",
   "repository": {
     "url": "https://github.com/GzyNYU/aethercast",
     "source": "github"
   },
-  "version": "4.2.0",
+  "version": "4.2.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "aethercast-mcp",
-      "version": "4.2.0",
+      "version": "4.2.1",
       "transport": {
         "type": "stdio"
       }

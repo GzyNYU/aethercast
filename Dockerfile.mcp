@@ -1,0 +1,15 @@
+# Dedicated lightweight multi-stage image for MCP registries (Smithery / Glama / stdio)
+FROM rust:latest AS rust-builder
+WORKDIR /app
+RUN apt-get update && apt-get install -y pkg-config libssl-dev libdbus-1-dev && rm -rf /var/lib/apt/lists/*
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY docs/BENCHMARKS.md docs/METHODOLOGY.md ./docs/
+RUN sed -i '/apps\/desktop\/src-tauri/d; /crates\/weather-wasm/d' Cargo.toml && \
+    cargo build --release -p weather-mcp
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=rust-builder /app/target/release/aethercast-mcp /usr/local/bin/aethercast-mcp
+ENV AETHERCAST_DISABLE_KEYRING=1
+ENTRYPOINT ["aethercast-mcp"]

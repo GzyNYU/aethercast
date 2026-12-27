@@ -506,6 +506,8 @@ pub struct AblationSummary {
     pub learned_conformal_scale: f64,
     pub improvement_vs_v1_pct: f64,
     pub improvement_vs_best_single_pct: f64,
+    #[serde(default)]
+    pub brier_skill_score_precip: f64,
     pub summary_zh: String,
     pub summary_en: String,
 }
@@ -714,6 +716,78 @@ impl SourcePrior {
             self.bias_c.clamp(-4.0, 4.0)
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpatialGridPoint {
+    pub lat: f64,
+    pub lon: f64,
+    pub temp_c: f64,
+    pub wind_speed_ms: f64,
+    pub wind_dir_deg: f64,
+    pub pressure_hpa: f64,
+    pub precip_mm: f64,
+    pub cloud_cover_pct: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpatialWeatherGrid {
+    pub rows: usize,
+    pub cols: usize,
+    pub south: f64,
+    pub west: f64,
+    pub north: f64,
+    pub east: f64,
+    pub forecast_hour_offset: u8,
+    pub points: Vec<SpatialGridPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RouteWeatherRequest {
+    pub origin_query: String,
+    pub destination_query: String,
+    #[serde(default)]
+    pub depart_in_hours: u8,
+    #[serde(default = "default_route_mode")]
+    pub mode: String,
+}
+
+fn default_route_mode() -> String {
+    "driving".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RouteWaypointWeather {
+    pub index: usize,
+    pub progress_pct: f64,
+    pub lat: f64,
+    pub lon: f64,
+    pub eta_utc: i64,
+    pub distance_km: f64,
+    pub temp_c: f64,
+    pub precip_mm: f64,
+    pub precip_prob_pct: f64,
+    pub wind_speed_ms: f64,
+    pub wind_dir_deg: f64,
+    pub condition: CanonicalCondition,
+    pub risk_level: String,
+    pub risk_note_en: String,
+    pub risk_note_zh: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RouteWeatherReport {
+    pub origin_name: String,
+    pub destination_name: String,
+    pub mode: String,
+    pub total_distance_km: f64,
+    pub total_duration_min: f64,
+    pub depart_utc: i64,
+    pub safety_score: f64,
+    pub verdict_en: String,
+    pub verdict_zh: String,
+    pub geometry: Vec<[f64; 2]>,
+    pub waypoints: Vec<RouteWaypointWeather>,
 }
 
 pub fn mask_secret(secret: &str) -> String {

@@ -5,6 +5,7 @@ pub mod physics;
 pub mod planner;
 pub mod providers;
 pub mod resilience;
+pub mod route;
 pub mod storage;
 pub mod types;
 
@@ -581,5 +582,92 @@ mod tests {
         let aifs = curves.iter().find(|c| c.is_ai).unwrap();
         assert_eq!(aifs.points.len(), 4);
         assert!(aifs.points[3].mae_c > aifs.points[0].mae_c);
+    }
+
+    mod prop_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn prop_wbgt_finite_and_bounded(
+                temp in -40.0_f64..50.0,
+                rh in 1.0_f64..100.0,
+                wind in 0.0_f64..40.0,
+                uv in 0.0_f64..14.0
+            ) {
+                let v = crate::physics::wbgt_c(temp, rh, wind, uv);
+                prop_assert!(v.is_finite());
+                prop_assert!((-50.0..=55.0).contains(&v));
+            }
+
+            #[test]
+            fn prop_fusion_invariants_never_panic(
+                t1 in -60.0_f64..55.0,
+                t2 in -60.0_f64..55.0,
+                t3 in -60.0_f64..55.0,
+                w1 in 0.0_f64..35.0,
+                d1 in 0.0_f64..360.0,
+            ) {
+                let city = sample_city(100.0);
+                let now_h = (Utc::now().timestamp() / 3600) * 3600;
+                let mk = |id: &str, t: f64| ProviderForecast {
+                    provider_id: id.into(),
+                    provider_name: id.into(),
+                    tier: "free_nwp".into(),
+                    fetched_at_utc: now_h,
+                    latency_ms: 10,
+                    grid_elevation_m: None,
+                    timezone: None,
+                    hourly: vec![HourlyDataPoint {
+                        timestamp: now_h,
+                        temp_c: Some(t),
+                        humidity_pct: Some(55.0),
+                        pressure_hpa: Some(1013.0),
+                        wind_speed_ms: Some(w1),
+                        wind_dir_deg: Some(d1),
+                        precip_mm: Some(0.0),
+                        precip_prob_pct: Some(10.0),
+                        uv_index: Some(3.0),
+                        cloud_cover_pct: Some(40.0),
+                        condition: None,
+                    }],
+                    alerts: vec![],
+                    from_cache: false,
+                    stale: false,
+                    raw_sample: None,
+                };
+                let res = fuse_forecasts(&city, &[mk("a", t1), mk("b", t2), mk("c", t3)], &HashMap::new(), 1);
+                let p = &res.hourly[0];
+                prop_assert!(p.temp_c.is_finite());
+                prop_assert!(p.temp_p10 <= p.temp_p90 + 1e-6);
+                prop_assert!(p.dew_point_c <= p.temp_c + 1e-6);
+                prop_assert!(p.wind_dir_deg >= 0.0 && p.wind_dir_deg < 360.0);
+            }
+
+            #[test]
+            fn prop_ensemble_quantiles_monotonic(
+                m0 in -30.0_f64..45.0,
+                m1 in -30.0_f64..45.0,
+                m2 in -30.0_f64..45.0,
+                m3 in -30.0_f64..45.0,
+                m4 in -30.0_f64..45.0,
+            ) {
+                let mut hourly = serde_json::Map::new();
+                hourly.insert("time".to_string(), serde_json::json!([1700000000_i64]));
+                hourly.insert("temperature_2m".to_string(), serde_json::json!([m0]));
+                hourly.insert("temperature_2m_member01".to_string(), serde_json::json!([m1]));
+                hourly.insert("temperature_2m_member02".to_string(), serde_json::json!([m2]));
+                hourly.insert("temperature_2m_member03".to_string(), serde_json::json!([m3]));
+                hourly.insert("temperature_2m_member04".to_string(), serde_json::json!([m4]));
+                let resp: OpenMeteoResponse =
+                    serde_json::from_value(serde_json::json!({ "hourly": hourly })).unwrap();
+                let snap = crate::providers::open_meteo::parse_ecmwf_ensemble(&resp).unwrap();
+                let h = &snap.hourly[0];
+                prop_assert!(h.p10_c <= h.p50_c + 1e-6);
+                prop_assert!(h.p50_c <= h.p90_c + 1e-6);
+                prop_assert!(h.std_c >= 0.0);
+            }
+        }
     }
 }

@@ -3,9 +3,11 @@ resolver = "2"
 members = [
     "crates/weather-core",
     "crates/weather-server",
+    "crates/weather-cli",
+    "crates/weather-mcp",
     "apps/desktop/src-tauri",
 ]
 
 [workspace.package]
-version = "2.4.0"
+version = "3.0.0"
 edition = "2021"

@@ -15,7 +15,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -23,24 +22,19 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             apps/desktop/package-lock.json
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend and Tauri CLI dependencies
+      - name: Install dependencies
         run: |
           npm --prefix apps/web ci
           npm --prefix apps/desktop ci
-
-      - name: Build Windows x64 NSIS (.exe) and MSI installers
+      - name: Build Windows x64 installers
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: npm --prefix apps/desktop run tauri build -- --target x86_64-pc-windows-msvc --bundles nsis,msi -c src-tauri/tauri.release.conf.json
-
       - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -54,10 +48,9 @@ jobs:
 
   build-macos-arm64:
     name: Build macOS Apple Silicon (DMG)
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -65,18 +58,14 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             apps/desktop/package-lock.json
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend and Tauri CLI dependencies
+      - name: Install dependencies
         run: |
           npm --prefix apps/web ci
           npm --prefix apps/desktop ci
-
       - name: Build Apple Silicon .app, .dmg & updater archive
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -90,7 +79,6 @@ jobs:
           if [ -f "$MAC_DIR/AetherCast.app.tar.gz.sig" ]; then
             mv "$MAC_DIR/AetherCast.app.tar.gz.sig" "$MAC_DIR/AetherCast_aarch64.app.tar.gz.sig"
           fi
-
       - name: Upload macOS arm64 artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -106,7 +94,6 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -114,18 +101,14 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             apps/desktop/package-lock.json
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-apple-darwin
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend and Tauri CLI dependencies
+      - name: Install dependencies
         run: |
           npm --prefix apps/web ci
           npm --prefix apps/desktop ci
-
       - name: Build macOS Intel .app, .dmg & updater archive
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -139,7 +122,6 @@ jobs:
           if [ -f "$MAC_DIR/AetherCast.app.tar.gz.sig" ]; then
             mv "$MAC_DIR/AetherCast.app.tar.gz.sig" "$MAC_DIR/AetherCast_x64.app.tar.gz.sig"
           fi
-
       - name: Upload macOS x64 artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -155,12 +137,10 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux Tauri build dependencies
+      - name: Install Linux Tauri build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libssl-dev
-
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libssl-dev libdbus-1-dev
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -168,24 +148,19 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             apps/desktop/package-lock.json
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend and Tauri CLI dependencies
+      - name: Install dependencies
         run: |
           npm --prefix apps/web ci
           npm --prefix apps/desktop ci
-
       - name: Build Linux x64 DEB & AppImage
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: npm --prefix apps/desktop run tauri build -- --target x86_64-unknown-linux-gnu --bundles deb,appimage -c src-tauri/tauri.release.conf.json
-
       - name: Upload Linux x64 artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -196,23 +171,66 @@ jobs:
             target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.sig
           if-no-files-found: error
 
+  build-cli-mcp:
+    name: Build CLI & MCP Server (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+          - os: windows-latest
+            label: windows-x64
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux deps
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build weather-cli and weather-mcp
+        run: cargo build --release -p weather-cli -p weather-mcp --target ${{ matrix.target }}
+      - name: Package archives (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          mkdir -p dist-cli
+          tar -czf dist-cli/aethercast-cli-mcp-${{ matrix.label }}.tar.gz -C target/${{ matrix.target }}/release aethercast aethercast-mcp
+      - name: Package archives (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-cli | Out-Null
+          Compress-Archive -Path target/${{ matrix.target }}/release/aethercast.exe, target/${{ matrix.target }}/release/aethercast-mcp.exe -DestinationPath dist-cli/aethercast-cli-mcp-${{ matrix.label }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-mcp-${{ matrix.label }}
+          path: dist-cli/*
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release & latest.json
     runs-on: ubuntu-latest
-    needs: [build-windows-x64, build-macos-arm64, build-macos-x64, build-linux-x64]
-    if: always() && (needs.build-windows-x64.result == 'success' || needs.build-macos-arm64.result == 'success' || needs.build-macos-x64.result == 'success' || needs.build-linux-x64.result == 'success') && startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows-x64, build-macos-arm64, build-macos-x64, build-linux-x64, build-cli-mcp]
+    if: always() && (needs.build-windows-x64.result == 'success' || needs.build-macos-arm64.result == 'success' || needs.build-macos-x64.result == 'success' || needs.build-linux-x64.result == 'success' || needs.build-cli-mcp.result == 'success') && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-
       - name: Download built installers
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
-
       - name: Flatten installers, generate SHA-256 & updater latest.json
         run: |
           mkdir -p release-flat
@@ -220,9 +238,8 @@ jobs:
           node scripts/generate-latest-json.mjs release-flat "${{ github.ref_name }}"
           cd release-flat
           ls -lh
-          sha256sum *.dmg *.exe *.msi *.deb *.AppImage *.tar.gz 2>/dev/null > SHA256SUMS.txt || true
+          sha256sum *.dmg *.exe *.msi *.deb *.AppImage *.tar.gz *.zip 2>/dev/null > SHA256SUMS.txt || true
           cat SHA256SUMS.txt
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

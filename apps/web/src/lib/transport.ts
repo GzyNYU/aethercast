@@ -11,7 +11,10 @@ import type {
   ProviderConfigUpdate,
   ProviderTelemetry,
   RadarFrames,
+  RouteWeatherReport,
+  RouteWeatherRequest,
   SnapshotVerificationReport,
+  SpatialWeatherGrid,
   TripPlanReport,
   TripPlanRequest,
   UnitSystem,
@@ -61,7 +64,7 @@ export const transport = {
   async addCity(city: City): Promise<City[]> {
     if (isDemoMode()) {
       const list = await demoTransport.listCities();
-      return list.some((c) => c.id === city.id) ? list : [...list, city];
+      return demoTransport.saveCities(list.some((c) => c.id === city.id) ? list : [...list, city]);
     }
     if (isDesktopRuntime()) return invoke<City[]>('add_city', { city });
     return httpJson<City[]>('/api/cities', { method: 'POST', body: JSON.stringify(city) });
@@ -70,7 +73,9 @@ export const transport = {
   async reorderCities(orderedIds: string[]): Promise<City[]> {
     if (isDemoMode()) {
       const list = await demoTransport.listCities();
-      return orderedIds.map((id) => list.find((c) => c.id === id)).filter((x): x is City => !!x);
+      return demoTransport.saveCities(
+        orderedIds.map((id) => list.find((c) => c.id === id)).filter((x): x is City => !!x)
+      );
     }
     if (isDesktopRuntime()) return invoke<City[]>('reorder_cities', { orderedIds });
     return httpJson<City[]>('/api/cities/reorder', {
@@ -82,23 +87,14 @@ export const transport = {
   async removeCity(cityId: string): Promise<City[]> {
     if (isDemoMode()) {
       const list = await demoTransport.listCities();
-      return list.filter((c) => c.id !== cityId);
+      return demoTransport.saveCities(list.filter((c) => c.id !== cityId));
     }
     if (isDesktopRuntime()) return invoke<City[]>('remove_city', { cityId });
     return httpJson<City[]>(`/api/cities/${encodeURIComponent(cityId)}`, { method: 'DELETE' });
   },
 
   async searchCities(query: string, lang: string): Promise<City[]> {
-    if (isDemoMode()) {
-      const list = await demoTransport.listCities();
-      const q = query.trim().toLowerCase();
-      return list.filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          (c.local_name ?? '').toLowerCase().includes(q) ||
-          c.country.toLowerCase().includes(q)
-      );
-    }
+    if (isDemoMode()) return demoTransport.searchCities(query, lang);
     if (isDesktopRuntime()) return invoke<City[]>('search_cities', { query, lang });
     return httpJson<City[]>(
       `/api/cities/search?q=${encodeURIComponent(query)}&lang=${encodeURIComponent(lang)}`
@@ -115,7 +111,7 @@ export const transport = {
     signal?: AbortSignal
   ): Promise<FusedWeatherReport> {
     if (isDemoMode()) {
-      const report = await demoTransport.fetchCityWeather(cityId);
+      const report = await demoTransport.fetchCityWeather(cityId, refresh);
       if (!signal?.aborted) onUpdate(report);
       return report;
     }
@@ -242,6 +238,36 @@ export const transport = {
     return httpJson<RadarFrames>('/api/radar/frames');
   },
 
+  async getSpatialField(
+    south: number,
+    west: number,
+    north: number,
+    east: number,
+    hour = 0
+  ): Promise<SpatialWeatherGrid> {
+    if (isDemoMode()) return demoTransport.getSpatialField(south, west, north, east, hour);
+    if (isDesktopRuntime()) {
+      return invoke<SpatialWeatherGrid>('get_spatial_field', { south, west, north, east, hour });
+    }
+    const qs = new URLSearchParams({
+      south: String(south),
+      west: String(west),
+      north: String(north),
+      east: String(east),
+      hour: String(hour),
+    });
+    return httpJson<SpatialWeatherGrid>(`/api/map/field?${qs.toString()}`);
+  },
+
+  async planRouteWeather(req: RouteWeatherRequest): Promise<RouteWeatherReport> {
+    if (isDemoMode()) return demoTransport.planRouteWeather(req);
+    if (isDesktopRuntime()) return invoke<RouteWeatherReport>('plan_route_weather', { req });
+    return httpJson<RouteWeatherReport>('/api/planner/route', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
+  },
+
   async runBacktest(cityId: string, days = 7): Promise<BacktestReport> {
     if (isDemoMode()) return demoTransport.runBacktest(cityId);
     if (isDesktopRuntime()) return invoke<BacktestReport>('run_backtest', { cityId, days });
@@ -340,7 +366,7 @@ export const transport = {
 
   async checkForUpdate(): Promise<UpdateCheckResult> {
     if (!isDesktopRuntime()) {
-      return { available: false, version: null, body: null, current_version: '2.4.0' };
+      return { available: false, version: null, body: null, current_version: '3.0.0' };
     }
     return invoke<UpdateCheckResult>('check_for_update');
   },

@@ -1,0 +1,307 @@
+use anyhow::Result;
+use serde_json::{json, Value};
+use std::io::{self, BufRead, Write};
+use weather_core::types::{RouteWeatherRequest, TripPlanRequest};
+use weather_core::WeatherEngine;
+
+fn tools_schema() -> Value {
+    json!({
+        "tools": [
+            {
+                "name": "get_weather_forecast",
+                "description": "Fetch AetherCast 7-source fused forecast (6 NWP + ECMWF AIFS AI + MET Norway) plus 51-member ECMWF IFS ensemble spread and WBGT heat-stress index for any global location.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "City or place name (e.g. 'London', 'Tokyo', 'Manhattan, New York')" },
+                        "days": { "type": "integer", "minimum": 1, "maximum": 7, "default": 5 }
+                    },
+                    "required": ["query"]
+                }
+            },
+            {
+                "name": "run_model_backtest",
+                "description": "Run strictly causal ERA5 backtesting comparing v2 Huber+harmonic fusion, v1 median baseline, ECMWF AIFS (AI), and physical NWP models, including Day 1-5 lead-time skill decay curves.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "City name to backtest" },
+                        "days": { "type": "integer", "minimum": 4, "maximum": 14, "default": 7 }
+                    },
+                    "required": ["query"]
+                }
+            },
+            {
+                "name": "plan_trip_weather",
+                "description": "Deterministic zero-hallucination trip & activity weather scoring (0-100) with best time windows, risk flags, and packing checklist.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Destination city or place" },
+                        "target_date": { "type": "string", "description": "YYYY-MM-DD (empty for today)", "default": "" },
+                        "activity": {
+                            "type": "string",
+                            "enum": ["city_walk", "running_cycling", "camping_hiking", "photography", "commute_drive", "outdoor_dining"],
+                            "default": "city_walk"
+                        },
+                        "time_window": {
+                            "type": "string",
+                            "enum": ["daytime", "morning", "afternoon", "evening", "all_24h"],
+                            "default": "daytime"
+                        }
+                    },
+                    "required": ["query"]
+                }
+            },
+            {
+                "name": "get_route_weather",
+                "description": "Evaluate corridor weather hazards along a driving or cycling route (OSRM geometry + 6 ETA-aligned Open-Meteo waypoints).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "origin": { "type": "string" },
+                        "destination": { "type": "string" },
+                        "depart_in_hours": { "type": "integer", "minimum": 0, "maximum": 48, "default": 0 },
+                        "mode": { "type": "string", "enum": ["driving", "cycling"], "default": "driving" }
+                    },
+                    "required": ["origin", "destination"]
+                }
+            }
+        ]
+    })
+}
+
+async fn handle_request(engine: &WeatherEngine, req: &Value) -> Option<Value> {
+    let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
+    let id = req.get("id").cloned();
+
+    // Notifications have no id and require no reply
+    if id.is_none() || method == "notifications/initialized" {
+        return None;
+    }
+    let id = id.unwrap();
+
+    match method {
+        "initialize" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": {
+                    "name": "aethercast-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            }
+        })),
+        "ping" => Some(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
+        "tools/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": tools_schema()
+        })),
+        "tools/call" => {
+            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+            let tool = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let call_res = dispatch_tool(engine, tool, &args).await;
+            match call_res {
+                Ok(text) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "content": [{ "type": "text", "text": text }]
+                    }
+                })),
+                Err(err) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "isError": true,
+                        "content": [{ "type": "text", "text": err.to_string() }]
+                    }
+                })),
+            }
+        }
+        _ => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32601, "message": format!("Method not found: {method}") }
+        })),
+    }
+}
+
+async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Result<String> {
+    match name {
+        "get_weather_forecast" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: query"))?;
+            let days = args.get("days").and_then(|v| v.as_u64()).unwrap_or(5) as u8;
+            let city = engine
+                .search_cities(query, "en")
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("City not found: {query}"))?;
+            let rep = engine
+                .fetch_fused_weather(&city, days.clamp(1, 7), false, None::<fn(_)>)
+                .await?;
+            let summary = json!({
+                "city": rep.city.name,
+                "country": rep.city.country,
+                "elevation_m": rep.city.elevation_m,
+                "active_sources": rep.active_source_count,
+                "current": {
+                    "temp_c": rep.current.temp_c,
+                    "p10_c": rep.current.temp_p10,
+                    "p90_c": rep.current.temp_p90,
+                    "feels_like_c": rep.current.feels_like_c,
+                    "wbgt_c": rep.current.wbgt_c,
+                    "humidity_pct": rep.current.humidity_pct,
+                    "wind_speed_ms": rep.current.wind_speed_ms,
+                    "precip_mm": rep.current.precip_mm,
+                    "precip_prob_pct": rep.current.precip_prob_pct,
+                    "condition": rep.current.condition.label_en,
+                    "consensus_score": rep.current.consensus_score,
+                    "n_eff": rep.current.effective_independent_sources,
+                },
+                "ensemble": rep.ensemble.as_ref().map(|e| json!({
+                    "model": e.model,
+                    "members": e.member_count,
+                    "now": e.hourly.first(),
+                })),
+                "daily": rep.daily,
+                "divergence_alerts": rep.divergence_alerts,
+            });
+            Ok(serde_json::to_string_pretty(&summary)?)
+        }
+        "run_model_backtest" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: query"))?;
+            let days = args.get("days").and_then(|v| v.as_u64()).unwrap_or(7) as u8;
+            let city = engine
+                .search_cities(query, "en")
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("City not found: {query}"))?;
+            let _ = engine.add_city(city.clone())?;
+            let bt = engine.run_backtest(&city.id, days.clamp(4, 14)).await?;
+            Ok(serde_json::to_string_pretty(&json!({
+                "city": bt.city.name,
+                "window": format!("{} -> {}", bt.start_date, bt.end_date),
+                "ablation": bt.ablation,
+                "leaderboard": bt.leaderboard,
+                "lead_time_curves": bt.lead_time_curves,
+            }))?)
+        }
+        "plan_trip_weather" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: query"))?;
+            let city = engine
+                .search_cities(query, "en")
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Destination not found: {query}"))?;
+            let plan = engine
+                .plan_trip(TripPlanRequest {
+                    city_id: None,
+                    custom_city: Some(city),
+                    target_date: args.get("target_date").and_then(|v| v.as_str()).unwrap_or("").into(),
+                    activity: args.get("activity").and_then(|v| v.as_str()).unwrap_or("city_walk").into(),
+                    time_window: args.get("time_window").and_then(|v| v.as_str()).unwrap_or("daytime").into(),
+                })
+                .await?;
+            Ok(serde_json::to_string_pretty(&plan)?)
+        }
+        "get_route_weather" => {
+            let origin = args
+                .get("origin")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: origin"))?;
+            let destination = args
+                .get("destination")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: destination"))?;
+            let depart_in_hours = args.get("depart_in_hours").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
+            let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("driving");
+            let report = engine
+                .plan_route_weather(RouteWeatherRequest {
+                    origin_query: origin.into(),
+                    destination_query: destination.into(),
+                    depart_in_hours,
+                    mode: mode.into(),
+                })
+                .await?;
+            Ok(serde_json::to_string_pretty(&report)?)
+        }
+        other => Err(anyhow::anyhow!("Unknown tool: {other}")),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let engine = WeatherEngine::new_in_memory()?;
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(req) = serde_json::from_str::<Value>(trimmed) else {
+            let err = json!({
+                "jsonrpc": "2.0",
+                "id": Value::Null,
+                "error": { "code": -32700, "message": "Parse error" }
+            });
+            writeln!(stdout, "{}", err)?;
+            stdout.flush()?;
+            continue;
+        };
+        if let Some(resp) = handle_request(&engine, &req).await {
+            writeln!(stdout, "{}", resp)?;
+            stdout.flush()?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_mcp_initialize_and_tools_list() {
+        let engine = WeatherEngine::new_in_memory().unwrap();
+        let init = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
+            .await
+            .unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "aethercast-mcp");
+
+        let notif = handle_request(&engine, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
+        assert!(notif.is_none());
+
+        let list = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
+            .await
+            .unwrap();
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
+
+        let bad = handle_request(
+            &engine,
+            &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "nonexistent", "arguments": {} } }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bad["result"]["isError"], true);
+    }
+}

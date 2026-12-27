@@ -2,6 +2,18 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [3.0.0] — 2026-12-27
+
+### Added
+- **`aethercast-mcp` (Model Context Protocol Server)** — Standard JSON-RPC 2.0 MCP server (`crates/weather-mcp`) exposing 4 tools (`get_weather_forecast`, `run_model_backtest`, `plan_trip_weather`, `get_route_weather`) to Claude Desktop, Cursor, and Antigravity.
+- **`aethercast` CLI (`crates/weather-cli`)** — Native terminal tool supporting `forecast`, `backtest`, `route`, and `benchmark` (automated 12-city global climate-zone ERA5 + Lead-Time AI vs. Physics report).
+- **Live Global Web Edition (`docs/demo/`)** — Upgraded GitHub Pages demo with a browser-native CORS multi-source engine (`liveWebEngine.ts`): real-time global search, click-anywhere fusion, 2D wind streamlines, isobars, thermal overlay, and OSRM route weather with zero backend required.
+- **2D Spatial Meteorological Fields** — `5×5` batched Open-Meteo viewport grid driving bilinear-interpolated wind streamlines, pressure **Isobars** (`H`/`L` centers), and **Thermal** overlay on the radar map.
+- **OSRM Route Corridor Weather (`A → B`)** — Real road-geometry sampling across 6 ETA-aligned waypoints with rain, crosswind, and ice/snow risk scoring (`0–100`) and shareable route briefs.
+- **Weekly Automated 12-City Benchmark** — `.github/workflows/benchmark.yml` refreshing [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) every Sunday.
+- **Local-First Config Sync (JSON Export/Import)** — Move watchlists, alert rules, and preferences across devices with zero cloud account.
+- **Quality & Resilience** — Moka L1 caching for `ECMWF ENS` (30m) & spatial grid (15m), precipitation **Brier Skill Score (BSS)**, Rust **`proptest`** invariant fuzzing, and **Vitest** unit test suite.
+
 ## [2.4.0] — 2026-12-27
 
 ### Added

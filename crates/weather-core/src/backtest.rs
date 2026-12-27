@@ -170,6 +170,7 @@ pub fn evaluate_dataset(
     let target_coverage = 0.80_f64;
     let conformal_lr = 0.04_f64;
     let mut covered_count = 0usize;
+    let mut rain_truth_sum = 0.0_f64;
 
     #[derive(Default)]
     struct EvalAcc {
@@ -314,6 +315,7 @@ pub fn evaluate_dataset(
 
         if t >= warmup {
             evaluated_hours += 1;
+            rain_truth_sum += rain_truth;
             let in_band = truth_t >= v2_p10 && truth_t <= v2_p90;
             if in_band {
                 covered_count += 1;
@@ -547,6 +549,18 @@ pub fn evaluate_dataset(
     } else {
         0.0
     };
+    let p_clim = rain_truth_sum / evaluated_hours.max(1) as f64;
+    let brier_clim = p_clim * (1.0 - p_clim);
+    let v2_brier = if v2_acc.brier_n > 0 {
+        v2_acc.brier_sum / v2_acc.brier_n as f64
+    } else {
+        0.0
+    };
+    let brier_skill_score_precip = if brier_clim > 1e-4 {
+        (1.0 - v2_brier / brier_clim).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
 
     let ablation = AblationSummary {
         best_single_model: best_single_name.clone(),
@@ -559,6 +573,7 @@ pub fn evaluate_dataset(
         learned_conformal_scale: round2(conformal_scale),
         improvement_vs_v1_pct: round1(imp_v1),
         improvement_vs_best_single_pct: round1(imp_single),
+        brier_skill_score_precip: round3(brier_skill_score_precip),
         summary_zh: format!(
             "在 {} 过去 {} 小时严格因果回测中，v2（动态 Huber + 24h 谐波日变化校准）MAE 为 {:.2}°C（CRPS {:.2}°C），相比原版 v1 中位数（{:.2}°C）误差{} {:.1}%，对比最优单模型 {}（{:.2}°C）{} {:.1}%；保形校准后 P10–P90 置信带实测覆盖率 {:.1}%（缩放系数 α={:.2}），已写回本地 SQLite。",
             city.local_name.as_deref().unwrap_or(&city.name),

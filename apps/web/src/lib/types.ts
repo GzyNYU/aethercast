@@ -348,6 +348,7 @@ export interface AblationSummary {
   learned_conformal_scale: number;
   improvement_vs_v1_pct: number;
   improvement_vs_best_single_pct: number;
+  brier_skill_score_precip?: number;
   summary_zh: string;
   summary_en: string;
 }
@@ -500,6 +501,67 @@ export interface TripPlanReport {
   next_72h_windows: ActivityWindow[];
   available_dates: string[];
   generated_at_utc: number;
+}
+
+export interface SpatialGridPoint {
+  lat: number;
+  lon: number;
+  temp_c: number;
+  wind_speed_ms: number;
+  wind_dir_deg: number;
+  pressure_hpa: number;
+  precip_mm: number;
+  cloud_cover_pct: number;
+}
+
+export interface SpatialWeatherGrid {
+  rows: number;
+  cols: number;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  forecast_hour_offset: number;
+  points: SpatialGridPoint[];
+}
+
+export interface RouteWeatherRequest {
+  origin_query: string;
+  destination_query: string;
+  depart_in_hours: number;
+  mode: 'driving' | 'cycling' | string;
+}
+
+export interface RouteWaypointWeather {
+  index: number;
+  progress_pct: number;
+  lat: number;
+  lon: number;
+  eta_utc: number;
+  distance_km: number;
+  temp_c: number;
+  precip_mm: number;
+  precip_prob_pct: number;
+  wind_speed_ms: number;
+  wind_dir_deg: number;
+  condition: CanonicalCondition;
+  risk_level: 'low' | 'moderate' | 'high' | string;
+  risk_note_en: string;
+  risk_note_zh: string;
+}
+
+export interface RouteWeatherReport {
+  origin_name: string;
+  destination_name: string;
+  mode: string;
+  total_distance_km: number;
+  total_duration_min: number;
+  depart_utc: number;
+  safety_score: number;
+  verdict_en: string;
+  verdict_zh: string;
+  geometry: [number, number][];
+  waypoints: RouteWaypointWeather[];
 }
 
 export type UnitSystem = 'metric' | 'imperial' | 'scientific';

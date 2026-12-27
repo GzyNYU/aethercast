@@ -12,7 +12,7 @@ env:
 
 jobs:
   web:
-    name: Web Build (React 19 + Vite)
+    name: Web Unit Tests & Build (Vitest + Vite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +22,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm --prefix apps/web ci
+      - run: npm --prefix apps/web test
       - run: npm --prefix apps/web run build
 
   rust:
@@ -32,7 +33,7 @@ jobs:
       - name: Install Linux Tauri build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libssl-dev libdbus-1-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

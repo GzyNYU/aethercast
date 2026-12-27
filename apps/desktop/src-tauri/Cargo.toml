@@ -1,6 +1,6 @@
 [package]
 name = "aethercast-desktop"
-version = "2.4.0"
+version = "3.0.0"
 description = "AetherCast — Multi-Source Meteorological Data Fusion Desktop App"
 authors = ["Weather Visualizer Team"]
 edition = "2021"

@@ -7,15 +7,17 @@ use crate::providers::aux_feeds::{
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
     fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_open_meteo_batch,
-    model_param_for_provider_id, search_cities,
+    fetch_spatial_field_grid, model_param_for_provider_id, search_cities,
 };
 use crate::providers::{build_default_providers, FetchContext, ProviderMeta, WeatherProvider};
 use crate::resilience::ResilienceHub;
+use crate::route::build_route_weather_report;
 use crate::storage::Storage;
 use crate::types::{
     mask_secret, BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
-    ProviderForecast, ProviderRunStatus, ProviderTelemetry, RadarFrames,
-    SnapshotVerificationReport, TriggeredCustomAlert, TripPlanReport, TripPlanRequest,
+    ProviderForecast, ProviderRunStatus, ProviderTelemetry, RadarFrames, RouteWeatherReport,
+    RouteWeatherRequest, SnapshotVerificationReport, SpatialWeatherGrid, TriggeredCustomAlert,
+    TripPlanReport, TripPlanRequest,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -262,10 +264,12 @@ impl WeatherEngine {
         }
         let total_enabled = enabled_providers.len();
 
-        // Spawn auxiliary feeds concurrently with bounded 2.2s timeout
+        // Spawn auxiliary feeds concurrently with bounded timeouts (ENS cached in Moka L1)
         let aux_client = self.client.clone();
+        let aux_resilience = self.resilience.clone();
         let aux_lat = city.lat;
         let aux_lon = city.lon;
+        let ens_days = forecast_days.min(7);
         let aux_handle = tokio::spawn(async move {
             let aqi_f = tokio::time::timeout(
                 Duration::from_millis(2200),
@@ -279,16 +283,31 @@ impl WeatherEngine {
                 Duration::from_millis(2200),
                 fetch_nearest_metar(&aux_client, aux_lat, aux_lon),
             );
-            let ens_f = tokio::time::timeout(
-                Duration::from_millis(4500),
-                fetch_ecmwf_ensemble(&aux_client, aux_lat, aux_lon, forecast_days.min(7)),
-            );
-            let (aqi_r, nws_r, metar_r, ens_r) = tokio::join!(aqi_f, nws_f, metar_f, ens_f);
+            let ens_key = format!("ens:{:.2}:{:.2}:{}", aux_lat, aux_lon, ens_days);
+            let ens_f = async {
+                if !force_refresh {
+                    if let Some(cached) = aux_resilience.ensemble_cache.get(&ens_key).await {
+                        return Some(cached);
+                    }
+                }
+                let res = tokio::time::timeout(
+                    Duration::from_millis(4500),
+                    fetch_ecmwf_ensemble(&aux_client, aux_lat, aux_lon, ens_days),
+                )
+                .await
+                .ok()
+                .and_then(|r| r.ok());
+                if let Some(ref snap) = res {
+                    aux_resilience.ensemble_cache.insert(ens_key, snap.clone()).await;
+                }
+                res
+            };
+            let (aqi_r, nws_r, metar_r, ens_snap) = tokio::join!(aqi_f, nws_f, metar_f, ens_f);
             (
                 aqi_r.unwrap_or_else(|_| Err(anyhow!("AQI timeout"))),
                 nws_r.unwrap_or_default(),
                 metar_r.ok().flatten(),
-                ens_r.ok().and_then(|r| r.ok()),
+                ens_snap,
             )
         });
 
@@ -686,6 +705,30 @@ impl WeatherEngine {
                 .await?
         };
         Ok(build_trip_plan(&report, &req))
+    }
+
+    pub async fn get_spatial_field(
+        &self,
+        south: f64,
+        west: f64,
+        north: f64,
+        east: f64,
+        hour_offset: u8,
+    ) -> Result<SpatialWeatherGrid> {
+        let key = format!(
+            "grid:{:.1}:{:.1}:{:.1}:{:.1}:{}",
+            south, west, north, east, hour_offset.min(47)
+        );
+        if let Some(cached) = self.resilience.grid_cache.get(&key).await {
+            return Ok(cached);
+        }
+        let grid = fetch_spatial_field_grid(&self.client, south, west, north, east, hour_offset).await?;
+        self.resilience.grid_cache.insert(key, grid.clone()).await;
+        Ok(grid)
+    }
+
+    pub async fn plan_route_weather(&self, req: RouteWeatherRequest) -> Result<RouteWeatherReport> {
+        build_route_weather_report(&self.client, &req).await
     }
 
     /// Background alert patrol used by Tauri Desktop timer to check custom alert rules across cities.

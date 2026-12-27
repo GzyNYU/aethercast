@@ -5,9 +5,11 @@ import {
   BellPlus,
   Check,
   Code2,
+  Download,
   KeyRound,
   RefreshCw,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { runtimeKind } from '../lib/platform';
 import { transport } from '../lib/transport';
@@ -121,10 +123,54 @@ export const TelemetrySettingsView: React.FC = () => {
 
   const handleTestNotif = async () => {
     await transport.sendNativeNotification(
-      'AetherCast Weather Visualizer v2.4',
+      'AetherCast Weather Visualizer v3.0',
       lang === 'zh' ? '系统原生极端天气与自定义规则通知通道测试正常！' : 'Native weather alert notification channel is working!'
     );
     notify(lang === 'zh' ? '已发送系统原生通知测试' : 'Sent test native notification');
+  };
+
+  const handleExportBackup = async () => {
+    const payload = {
+      version: '3.0.0',
+      exported_at: new Date().toISOString(),
+      cities,
+      alert_rules: rules,
+      prefs: localStorage.getItem('aethercast-v2-prefs'),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aethercast-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify(lang === 'zh' ? '已导出本地配置备份 JSON' : 'Exported local config backup (JSON)');
+  };
+
+  const handleImportBackup = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.prefs) localStorage.setItem('aethercast-v2-prefs', String(parsed.prefs));
+      if (Array.isArray(parsed.alert_rules)) {
+        for (const r of parsed.alert_rules) {
+          await transport.upsertAlertRule(r);
+        }
+      }
+      if (Array.isArray(parsed.cities)) {
+        for (const c of parsed.cities) {
+          await transport.addCity(c);
+        }
+      }
+      await loadAll();
+      notify(lang === 'zh' ? '配置备份已导入！' : 'Imported config backup!');
+    } catch {
+      notify(lang === 'zh' ? '备份文件解析失败' : 'Invalid backup JSON');
+    }
+    ev.target.value = '';
   };
 
   const isLight = theme === 'light';
@@ -145,6 +191,18 @@ export const TelemetrySettingsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleExportBackup}
+            className="px-3 py-1.5 rounded-xl text-xs glass-card hover:border-emerald-400/50 text-emerald-300 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '导出配置' : 'Export JSON'}
+          </button>
+          <label className="px-3 py-1.5 rounded-xl text-xs glass-card hover:border-cyan-400/50 text-cyan-300 flex items-center gap-1.5 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '导入配置' : 'Import JSON'}
+            <input type="file" accept="application/json" className="hidden" onChange={handleImportBackup} />
+          </label>
           <button
             onClick={loadAll}
             className="px-3 py-1.5 rounded-xl text-xs glass-card hover:border-sky-400/50 flex items-center gap-1.5 cursor-pointer"

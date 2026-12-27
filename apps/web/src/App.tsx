@@ -241,8 +241,8 @@ export const App: React.FC = () => {
           <div className="bg-gradient-to-r from-sky-500/20 via-violet-500/20 to-pink-500/20 border-b border-sky-400/25 px-4 py-1.5 flex items-center justify-between gap-3 text-[11px] sm:text-xs">
             <span className="truncate text-sky-200">
               {lang === 'zh'
-                ? '交互式在线演示（真实多源快照）· 下载原生客户端获取实时自动刷新'
-                : 'Interactive Live Demo (Real Multi-Source Snapshots) · Download native app for live auto-refresh'}
+                ? '实时 Web 版（浏览器直连多源引擎 + 2D 风场 + 路线天气）· 下载桌面版获托盘与自动更新'
+                : 'Live Web Edition (Real-Time Multi-Source Browser Engine) · Download Desktop for Tray, Auto-Updater & SQLite'}
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <a

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AetherCast — Multi-Source Weather Intelligence</title>
-  <meta name="description" content="Open-source, local-first multi-model weather fusion (6 NWP + ECMWF AIFS AI + 51-member ENS), ERA5 & lead-time backtesting, and deterministic trip planning." />
+  <title>AetherCast v3.0 — Multi-Source Weather Intelligence</title>
+  <meta name="description" content="Open-source multi-model weather fusion (6 NWP + ECMWF AIFS AI + 51-member ENS), 2D wind & isobars, route corridor weather, CLI & MCP server." />
   <link rel="icon" href="assets/icon.png" type="image/png" />
   <style>
     :root {
@@ -69,10 +69,11 @@
     <nav>
       <a class="brand" href="index.html">
         <img src="assets/icon.png" alt="AetherCast" />
-        <span>AetherCast <small style="color:var(--muted);font-weight:500;">v2.4</small></span>
+        <span>AetherCast <small style="color:var(--muted);font-weight:500;">v3.0</small></span>
       </a>
       <div class="nav-links">
-        <a href="demo/">Live Demo</a>
+        <a href="demo/">Live Web App</a>
+        <a href="https://github.com/GzyNYU/aethercast/blob/main/docs/BENCHMARKS.md" target="_blank" rel="noopener noreferrer">Benchmarks</a>
         <a href="https://github.com/GzyNYU/aethercast/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener noreferrer">Methodology</a>
         <a href="privacy.html">Privacy</a>
         <a href="support.html">Support</a>
@@ -82,15 +83,15 @@
 
     <section class="hero">
       <div>
-        <span class="badge">MIT Open-Source · 7 Sources + 51-Member ENS · Local-First</span>
-        <h1>White-Box Multi-Source Weather Fusion &amp; AI Backtesting</h1>
+        <span class="badge">v3.0 · Live Web · CLI · MCP Server · 12-City Benchmark</span>
+        <h1>White-Box Weather Fusion, 2D Spatial Fields &amp; AI Backtesting</h1>
         <p class="lead">
-          AetherCast combines <strong>7 zero-key global weather sources</strong> (6 physical NWP models + <strong>ECMWF AIFS</strong> <span class="tag-ai">AI</span>) and the <strong>51-member ECMWF IFS ensemble</strong> inside a native Rust engine with ERA5 &amp; Day 1–5 lead-time backtesting — across macOS, Windows x64, Linux, iOS, and Web.
+          AetherCast unites <strong>7 zero-key sources</strong> (6 physical NWP + <strong>ECMWF AIFS</strong> <span class="tag-ai">AI</span>), the <strong>51-member ECMWF IFS ensemble</strong>, 2D wind/isobars, and OSRM route weather across macOS, Windows, Linux, iOS, Web, CLI &amp; MCP agents.
         </p>
         <div class="actions">
-          <a class="btn btn-demo" href="demo/">Try Live Demo</a>
-          <a class="btn btn-primary" href="https://github.com/GzyNYU/aethercast/releases/latest" target="_blank" rel="noopener noreferrer">Download (macOS / Win / Linux)</a>
-          <a class="btn btn-ghost" href="https://github.com/GzyNYU/aethercast/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener noreferrer">Read Whitepaper</a>
+          <a class="btn btn-demo" href="demo/">Open Live Web App</a>
+          <a class="btn btn-primary" href="https://github.com/GzyNYU/aethercast/releases/latest" target="_blank" rel="noopener noreferrer">Download v3.0</a>
+          <a class="btn btn-ghost" href="https://github.com/GzyNYU/aethercast/blob/main/docs/BENCHMARKS.md" target="_blank" rel="noopener noreferrer">12-City Benchmarks</a>
         </div>
         <p style="margin-top:14px;font-size:13px;color:var(--muted);">
           macOS Homebrew: <code>brew install --cask gzynyu/tap/aethercast</code>
@@ -107,43 +108,42 @@
 
     <section id="features" class="grid">
       <div class="card">
-        <h3>7 Sources + 51-Member ENS</h3>
-        <p>ECMWF IFS, AIFS <span class="tag-ai">AI</span>, NOAA GFS, DWD ICON, JMA, CMC GEM &amp; MET Norway — overlaid with the 51-member ECMWF IFS chaotic envelope and conformal P10–P90 bands.</p>
+        <h3>Live Global Web Edition</h3>
+        <p>Zero-backend CORS browser engine: search any global location, inspect 51-member ECMWF ENS spread, 2D spatial wind/isobars &amp; route weather right in your browser.</p>
       </div>
       <div class="card">
-        <h3>Day 1–5 AI vs. Physics Decay</h3>
-        <p>Walk-forward ERA5 verification plus Open-Meteo Previous Runs lead-time skill decay curves, WBGT heat-stress index, and one-click CSV/JSON/Markdown exports.</p>
+        <h3>CLI &amp; MCP AI Agent Server</h3>
+        <p>Use <code>aethercast</code> in your terminal or connect <code>aethercast-mcp</code> directly to Claude Desktop, Cursor &amp; Antigravity for deterministic weather reasoning.</p>
       </div>
       <div class="card">
-        <h3>Live Radar &amp; +48h Forecast</h3>
-        <p>Zero-key global basemaps with RainViewer precipitation replay, dynamic wind particles, +48h forecast timeline HUD &amp; click-anywhere 7-source fusion.</p>
+        <h3>2D Wind, Isobars &amp; Routes</h3>
+        <p>5×5 viewport grid driving bilinear wind streamlines, H/L pressure isobars, thermal overlay &amp; OSRM driving/cycling corridor hazard checks.</p>
       </div>
       <div class="card">
-        <h3>Signed Auto-Updater &amp; Mini Widget</h3>
-        <p>Ed25519-signed Tauri v2 updates, live tray forecast summaries, compact always-on-top Mini Widget mode &amp; native builds across macOS, Windows x64 &amp; Linux.</p>
+        <h3>Weekly 12-City Benchmark</h3>
+        <p>Automated ERA5 + Day 1–5 lead-time verification across 12 global climate zones comparing ECMWF AIFS <span class="tag-ai">AI</span> vs. physical NWP models.</p>
       </div>
     </section>
 
     <section class="card" style="margin-top:24px;overflow-x:auto;">
-      <h3>Beijing 5-Day ERA5 Reanalysis Benchmark</h3>
+      <h3>Global 12-City Mean Leaderboard (7-Day ERA5 Reanalysis)</h3>
       <table>
         <thead>
-          <tr><th>Model / Strategy</th><th>MAE (°C)</th><th>CRPS</th><th>Weight</th></tr>
+          <tr><th>Model / Strategy</th><th>Mean MAE (°C)</th><th>Mean CRPS</th><th>Day 5 Lead MAE</th></tr>
         </thead>
         <tbody>
-          <tr class="win"><td>v2 Dynamic Huber + 24h Harmonic Fusion</td><td>0.614</td><td>0.535</td><td>Fusion</td></tr>
-          <tr><td>ECMWF IFS</td><td>0.755</td><td>0.755</td><td>2.11</td></tr>
-          <tr><td>v1 Static Median Baseline</td><td>0.898</td><td>0.760</td><td>Baseline</td></tr>
-          <tr><td>ECMWF AIFS <span class="tag-ai">AI</span></td><td>1.219</td><td>1.219</td><td>1.33</td></tr>
-          <tr><td>NOAA GFS</td><td>1.406</td><td>1.406</td><td>1.11</td></tr>
-          <tr><td>DWD ICON / JMA / CMC GEM</td><td>2.08 – 3.32</td><td>2.08 – 3.32</td><td>0.32 – 0.63</td></tr>
+          <tr class="win"><td>v2 Dynamic Huber + 24h Harmonic Fusion</td><td>0.576</td><td>0.533</td><td>0.999</td></tr>
+          <tr><td>ECMWF IFS</td><td>0.618</td><td>0.618</td><td>1.625</td></tr>
+          <tr><td>v1 Static Median Baseline</td><td>0.830</td><td>0.645</td><td>—</td></tr>
+          <tr><td>ECMWF AIFS <span class="tag-ai">AI</span></td><td>1.050</td><td>1.050</td><td>1.366</td></tr>
+          <tr><td>DWD ICON / NOAA GFS / JMA / CMC</td><td>1.35 – 1.88</td><td>1.35 – 1.88</td><td>1.51 – 1.72</td></tr>
         </tbody>
       </table>
     </section>
 
     <footer>
       <span>© 2026 AetherCast Contributors · MIT License</span>
-      <span><a href="demo/">Live Demo</a> · <a href="privacy.html">Privacy Policy</a> · <a href="support.html">Support &amp; Attributions</a> · <a href="https://github.com/GzyNYU/aethercast" target="_blank" rel="noopener noreferrer">GitHub</a></span>
+      <span><a href="demo/">Live Web App</a> · <a href="privacy.html">Privacy Policy</a> · <a href="support.html">Support</a> · <a href="https://github.com/GzyNYU/aethercast" target="_blank" rel="noopener noreferrer">GitHub</a></span>
     </footer>
   </div>
 </body>

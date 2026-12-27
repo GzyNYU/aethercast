@@ -351,7 +351,7 @@ export const BacktestLabView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold flex items-center gap-2">
             <FlaskConical className="w-5 h-5 text-violet-400" />
-            {lang === 'zh' ? '历史回测实验室 · 24h 谐波校准与保形验证 (v2.4)' : 'Causal Backtest Lab · 24h Harmonics, CRPS & Lead-Time (v2.4)'}
+            {lang === 'zh' ? '历史回测实验室 · 24h 谐波校准与保形验证 (v3.0)' : 'Causal Backtest Lab · 24h Harmonics, CRPS & Lead-Time (v3.0)'}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === 'zh'
@@ -543,11 +543,16 @@ export const BacktestLabView: React.FC = () => {
               </div>
               <div className="glass-card rounded-xl p-3.5 col-span-2 sm:col-span-1">
                 <div className="text-[11px] text-slate-400">
-                  {lang === 'zh' ? 'P10–P90 覆盖率 (目标80%)' : 'P10–P90 Coverage'}
+                  {lang === 'zh' ? 'P10–P90 覆盖率 / BSS' : 'Coverage / BSS'}
                 </div>
                 <div className="text-xl font-bold text-violet-300 tabular-nums mt-0.5">
                   {bt.ablation.p10_p90_coverage_pct.toFixed(1)}%{' '}
-                  <span className="text-xs text-slate-400">α={bt.ablation.learned_conformal_scale.toFixed(2)}</span>
+                  <span className="text-xs text-slate-400">
+                    α={bt.ablation.learned_conformal_scale.toFixed(2)}
+                    {bt.ablation.brier_skill_score_precip != null
+                      ? ` · BSS ${bt.ablation.brier_skill_score_precip >= 0 ? '+' : ''}${bt.ablation.brier_skill_score_precip.toFixed(2)}`
+                      : ''}
+                  </span>
                 </div>
               </div>
             </div>

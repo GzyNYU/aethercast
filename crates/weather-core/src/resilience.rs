@@ -1,4 +1,4 @@
-use crate::types::ProviderForecast;
+use crate::types::{EnsembleSnapshot, ProviderForecast, SpatialWeatherGrid};
 use chrono::Utc;
 use dashmap::DashMap;
 use moka::future::Cache;
@@ -222,6 +222,8 @@ impl CachedForecast {
 pub struct ResilienceHub {
     pub health: DashMap<String, Arc<Mutex<ProviderHealth>>>,
     pub l1_cache: Cache<String, CachedForecast>,
+    pub ensemble_cache: Cache<String, EnsembleSnapshot>,
+    pub grid_cache: Cache<String, SpatialWeatherGrid>,
     pub inflight_locks: Cache<String, Arc<tokio::sync::Mutex<()>>>,
 }
 
@@ -238,6 +240,14 @@ impl ResilienceHub {
             l1_cache: Cache::builder()
                 .max_capacity(512)
                 .time_to_live(Duration::from_secs(3600))
+                .build(),
+            ensemble_cache: Cache::builder()
+                .max_capacity(128)
+                .time_to_live(Duration::from_secs(1800))
+                .build(),
+            grid_cache: Cache::builder()
+                .max_capacity(64)
+                .time_to_live(Duration::from_secs(900))
                 .build(),
             inflight_locks: Cache::builder()
                 .max_capacity(256)
@@ -289,5 +299,7 @@ impl ResilienceHub {
 
     pub fn clear_cache(&self) {
         self.l1_cache.invalidate_all();
+        self.ensemble_cache.invalidate_all();
+        self.grid_cache.invalidate_all();
     }
 }

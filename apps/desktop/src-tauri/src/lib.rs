@@ -16,7 +16,8 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 use tauri_plugin_updater::UpdaterExt;
 use weather_core::types::{
     BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
-    ProviderTelemetry, RadarFrames, SnapshotVerificationReport, TripPlanReport, TripPlanRequest,
+    ProviderTelemetry, RadarFrames, RouteWeatherReport, RouteWeatherRequest,
+    SnapshotVerificationReport, SpatialWeatherGrid, TripPlanReport, TripPlanRequest,
 };
 use weather_core::WeatherEngine;
 
@@ -258,6 +259,29 @@ async fn plan_trip(
 }
 
 #[tauri::command]
+async fn get_spatial_field(
+    engine: State<'_, EngineState>,
+    south: f64,
+    west: f64,
+    north: f64,
+    east: f64,
+    hour: u8,
+) -> Result<SpatialWeatherGrid, String> {
+    engine
+        .get_spatial_field(south, west, north, east, hour)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn plan_route_weather(
+    engine: State<'_, EngineState>,
+    req: RouteWeatherRequest,
+) -> Result<RouteWeatherReport, String> {
+    engine.plan_route_weather(req).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_telemetry(engine: State<'_, EngineState>) -> Result<Vec<ProviderTelemetry>, String> {
     engine.get_telemetry().map_err(|e| e.to_string())
 }
@@ -409,7 +433,7 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
 
     let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
         .menu(&menu)
-        .tooltip("AetherCast · Weather Visualizer v2.4")
+        .tooltip("AetherCast · Weather Visualizer v3.0")
         .title("AetherCast")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
@@ -548,6 +572,8 @@ pub fn run() {
             reset_city_priors,
             verify_city_snapshots,
             plan_trip,
+            get_spatial_field,
+            plan_route_weather,
             get_telemetry,
             update_provider_config,
             clear_cache,

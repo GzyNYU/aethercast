@@ -4,7 +4,7 @@ import { Crosshair, Loader2, Pause, Play, Plus, Radar, Wind, X } from 'lucide-re
 import { WeatherIcon } from '../components/WeatherIcon';
 import { isTouchDevice } from '../lib/platform';
 import { transport } from '../lib/transport';
-import type { FusedWeatherReport, RadarFrames } from '../lib/types';
+import type { FusedWeatherReport, RadarFrames, SpatialWeatherGrid } from '../lib/types';
 import { cityDisplayName, formatLocalTime, formatTemp, formatWind, formatWindDir } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
 
@@ -90,6 +90,7 @@ export const RadarMapView: React.FC = () => {
   const { cities, activeCityId, report, reportCache, unit, lang, theme, addAndSelectCity } = useWeatherStore();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const windCanvasRef = useRef<HTMLCanvasElement>(null);
+  const fieldCanvasRef = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
 
@@ -102,6 +103,10 @@ export const RadarMapView: React.FC = () => {
   const [opacity, setOpacity] = useState(0.68);
   const [showRadar, setShowRadar] = useState(true);
   const [showWindParticles, setShowWindParticles] = useState(true);
+  const [showIsobars, setShowIsobars] = useState(false);
+  const [showThermal, setShowThermal] = useState(false);
+  const [spatialGrid, setSpatialGrid] = useState<SpatialWeatherGrid | null>(null);
+  const [viewportTick, setViewportTick] = useState(0);
   const [styleEpoch, setStyleEpoch] = useState(0);
   const [pinLoading, setPinLoading] = useState(false);
   const [pinReport, setPinReport] = useState<FusedWeatherReport | null>(null);
@@ -156,6 +161,9 @@ export const RadarMapView: React.FC = () => {
 
     map.on('style.load', () => {
       setStyleEpoch((n) => n + 1);
+    });
+    map.on('moveend', () => {
+      setViewportTick((n) => n + 1);
     });
 
     mapRef.current = map;
@@ -286,13 +294,41 @@ export const RadarMapView: React.FC = () => {
       timelineMode === 'forecast' && windReport?.hourly.length
         ? windReport.hourly[Math.min(forecastHourIdx, windReport.hourly.length - 1)]
         : windReport?.current;
-    const spd = Math.max(1.2, Math.min(18, windPt?.wind_speed_ms ?? 3.5));
-    const dirDeg = windPt?.wind_dir_deg ?? 285;
-    const rad = ((dirDeg + 180) * Math.PI) / 180;
-    const vxBase = Math.sin(rad) * (0.45 + spd * 0.22);
-    const vyBase = -Math.cos(rad) * (0.45 + spd * 0.22);
+    const fallbackSpd = Math.max(1.2, Math.min(18, windPt?.wind_speed_ms ?? 3.5));
+    const fallbackDir = windPt?.wind_dir_deg ?? 285;
+    const fbRad = ((fallbackDir + 180) * Math.PI) / 180;
+    const fbVx = Math.sin(fbRad) * (0.45 + fallbackSpd * 0.22);
+    const fbVy = -Math.cos(fbRad) * (0.45 + fallbackSpd * 0.22);
 
-    const count = isTouchDevice() ? 60 : 135;
+    const sampleVelocity = (x: number, y: number): [number, number] => {
+      if (!spatialGrid || spatialGrid.points.length !== spatialGrid.rows * spatialGrid.cols) {
+        return [fbVx, fbVy];
+      }
+      const { rows, cols, points } = spatialGrid;
+      const fx = Math.max(0, Math.min(1, x / Math.max(1, canvas.width))) * (cols - 1);
+      const fy = (1 - Math.max(0, Math.min(1, y / Math.max(1, canvas.height)))) * (rows - 1);
+      const c0 = Math.floor(fx);
+      const c1 = Math.min(cols - 1, c0 + 1);
+      const r0 = Math.floor(fy);
+      const r1 = Math.min(rows - 1, r0 + 1);
+      const tx = fx - c0;
+      const ty = fy - r0;
+      const vec = (r: number, c: number): [number, number] => {
+        const pt = points[r * cols + c];
+        const s = Math.max(0.8, Math.min(18, pt.wind_speed_ms));
+        const a = ((pt.wind_dir_deg + 180) * Math.PI) / 180;
+        return [Math.sin(a) * (0.45 + s * 0.22), -Math.cos(a) * (0.45 + s * 0.22)];
+      };
+      const v00 = vec(r0, c0);
+      const v10 = vec(r0, c1);
+      const v01 = vec(r1, c0);
+      const v11 = vec(r1, c1);
+      const vx = (v00[0] * (1 - tx) + v10[0] * tx) * (1 - ty) + (v01[0] * (1 - tx) + v11[0] * tx) * ty;
+      const vy = (v00[1] * (1 - tx) + v10[1] * tx) * (1 - ty) + (v01[1] * (1 - tx) + v11[1] * tx) * ty;
+      return [vx, vy];
+    };
+
+    const count = isTouchDevice() ? 60 : 145;
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
@@ -312,9 +348,9 @@ export const RadarMapView: React.FC = () => {
       ctx.lineWidth = 1.35;
 
       for (const p of particles) {
-        const curl = Math.sin(p.y * 0.008 + p.x * 0.004) * 0.35;
-        const nx = p.x + vxBase + curl;
-        const ny = p.y + vyBase + Math.cos(p.x * 0.006) * 0.25;
+        const [vx, vy] = sampleVelocity(p.x, p.y);
+        const nx = p.x + vx;
+        const ny = p.y + vy;
 
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
@@ -340,7 +376,116 @@ export const RadarMapView: React.FC = () => {
       ro.disconnect();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [showWindParticles, pinReport, report, basemapMode, timelineMode, forecastHourIdx]);
+  }, [showWindParticles, pinReport, report, basemapMode, timelineMode, forecastHourIdx, spatialGrid]);
+
+  // Fetch 5x5 spatial field grid on viewport change or forecast step when Wind / Isobars / Thermal is enabled
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || (!showWindParticles && !showIsobars && !showThermal)) return;
+    const timer = setTimeout(() => {
+      const b = map.getBounds();
+      const hour = timelineMode === 'forecast' ? forecastHourIdx : 0;
+      transport
+        .getSpatialField(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), hour)
+        .then(setSpatialGrid)
+        .catch(() => {});
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [viewportTick, timelineMode, forecastHourIdx, showWindParticles, showIsobars, showThermal]);
+
+  // Render bilinear Thermal heatmap + Pressure Isobars & H/L centers on fieldCanvasRef
+  useEffect(() => {
+    const canvas = fieldCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.floor(rect.width));
+    canvas.height = Math.max(1, Math.floor(rect.height));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (!spatialGrid || (!showThermal && !showIsobars)) return;
+    const { rows, cols, points } = spatialGrid;
+    if (points.length !== rows * cols) return;
+
+    const bilerp = (fx: number, fy: number, getter: (p: (typeof points)[0]) => number) => {
+      const c0 = Math.floor(fx);
+      const c1 = Math.min(cols - 1, c0 + 1);
+      const r0 = Math.floor(fy);
+      const r1 = Math.min(rows - 1, r0 + 1);
+      const tx = fx - c0;
+      const ty = fy - r0;
+      const a = getter(points[r0 * cols + c0]);
+      const b = getter(points[r0 * cols + c1]);
+      const c = getter(points[r1 * cols + c0]);
+      const d = getter(points[r1 * cols + c1]);
+      return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    };
+
+    if (showThermal) {
+      const step = 22;
+      for (let py = 0; py < canvas.height; py += step) {
+        const fy = (1 - py / canvas.height) * (rows - 1);
+        for (let px = 0; px < canvas.width; px += step) {
+          const fx = (px / canvas.width) * (cols - 1);
+          const t = bilerp(fx, fy, (p) => p.temp_c);
+          const norm = Math.max(0, Math.min(1, (t + 15) / 50));
+          const hue = (1 - norm) * 230;
+          ctx.fillStyle = `hsla(${hue}, 82%, 52%, 0.24)`;
+          ctx.fillRect(px, py, step + 1, step + 1);
+        }
+      }
+    }
+
+    if (showIsobars) {
+      let pMin = Infinity;
+      let pMax = -Infinity;
+      let pMinPt = points[0];
+      let pMaxPt = points[0];
+      for (const p of points) {
+        if (p.pressure_hpa < pMin) { pMin = p.pressure_hpa; pMinPt = p; }
+        if (p.pressure_hpa > pMax) { pMax = p.pressure_hpa; pMaxPt = p; }
+      }
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.lineWidth = 1.25;
+      ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
+      const stepPx = 12;
+      const startL = Math.ceil(pMin / 4) * 4;
+      for (let lvl = startL; lvl <= pMax; lvl += 4) {
+        for (let py = 0; py < canvas.height; py += stepPx) {
+          const fy = (1 - py / canvas.height) * (rows - 1);
+          for (let px = 0; px < canvas.width; px += stepPx) {
+            const fx = (px / canvas.width) * (cols - 1);
+            const v0 = bilerp(fx, fy, (p) => p.pressure_hpa) - lvl;
+            const vr = bilerp(Math.min(cols - 1, fx + (stepPx / canvas.width) * (cols - 1)), fy, (p) => p.pressure_hpa) - lvl;
+            const vd = bilerp(fx, Math.max(0, fy - (stepPx / canvas.height) * (rows - 1)), (p) => p.pressure_hpa) - lvl;
+            if ((v0 >= 0 && vr < 0) || (v0 < 0 && vr >= 0) || (v0 >= 0 && vd < 0) || (v0 < 0 && vd >= 0)) {
+              ctx.fillRect(px, py, 2.2, 2.2);
+            }
+          }
+        }
+      }
+      const drawBadge = (pt: (typeof points)[0], tag: string, bg: string) => {
+        const x = ((pt.lon - spatialGrid.west) / Math.max(0.1, spatialGrid.east - spatialGrid.west)) * canvas.width;
+        const y = (1 - (pt.lat - spatialGrid.south) / Math.max(0.1, spatialGrid.north - spatialGrid.south)) * canvas.height;
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(Math.max(20, Math.min(canvas.width - 20, x)), Math.max(20, Math.min(canvas.height - 20, y)), 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(tag, Math.max(20, Math.min(canvas.width - 20, x)), Math.max(20, Math.min(canvas.height - 20, y)) + 4);
+        ctx.font = '10px monospace';
+        ctx.fillText(`${Math.round(pt.pressure_hpa)}`, Math.max(20, Math.min(canvas.width - 20, x)), Math.max(20, Math.min(canvas.height - 20, y)) + 26);
+      };
+      if (pMax - pMin >= 2) {
+        drawBadge(pMaxPt, 'H', 'rgba(14, 165, 233, 0.85)');
+        drawBadge(pMinPt, 'L', 'rgba(244, 63, 94, 0.85)');
+      }
+    }
+  }, [spatialGrid, showThermal, showIsobars, viewportTick]);
 
   useEffect(() => {
     if (!playing) return;
@@ -454,6 +599,28 @@ export const RadarMapView: React.FC = () => {
             {lang === 'zh' ? '风场流线' : 'Wind'}
           </button>
 
+          <button
+            onClick={() => setShowIsobars((v) => !v)}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+              showIsobars
+                ? 'bg-indigo-500/20 text-indigo-300 border-indigo-400/45'
+                : 'glass-card text-slate-400'
+            }`}
+          >
+            {lang === 'zh' ? '等压线' : 'Isobars'}
+          </button>
+
+          <button
+            onClick={() => setShowThermal((v) => !v)}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+              showThermal
+                ? 'bg-amber-500/20 text-amber-300 border-amber-400/45'
+                : 'glass-card text-slate-400'
+            }`}
+          >
+            {lang === 'zh' ? '气温场' : 'Thermal'}
+          </button>
+
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto pb-0.5 w-full sm:w-auto">
             {cities.slice(0, 6).map((c) => (
               <button
@@ -470,6 +637,10 @@ export const RadarMapView: React.FC = () => {
 
       <div className="relative rounded-3xl overflow-hidden border border-slate-700/50 h-[calc(100dvh-16.5rem)] min-h-[380px] sm:h-[620px]">
         <div ref={mapContainerRef} className="w-full h-full" />
+
+        {(showThermal || showIsobars) && (
+          <canvas ref={fieldCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-[9]" />
+        )}
 
         {showWindParticles && (
           <canvas ref={windCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-10" />

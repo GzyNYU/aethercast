@@ -23,7 +23,9 @@ use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-use weather_core::types::{City, CustomAlertRule, ProviderConfigUpdate, TripPlanRequest};
+use weather_core::types::{
+    City, CustomAlertRule, ProviderConfigUpdate, RouteWeatherRequest, TripPlanRequest,
+};
 use weather_core::WeatherEngine;
 
 type AppState = Arc<WeatherEngine>;
@@ -170,8 +172,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/weather/point", get(get_point_weather))
         .route("/weather/compare", post(compare_cities))
         .route("/radar/frames", get(get_radar_frames))
+        .route("/map/field", get(get_spatial_field))
         .route("/backtest/{city_id}/snapshots", get(verify_snapshots))
         .route("/planner/trip", post(plan_trip))
+        .route("/planner/route", post(plan_route_weather))
         .route("/telemetry", get(get_telemetry))
         .route("/alerts/rules", get(list_alert_rules));
 
@@ -216,7 +220,7 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(8787);
     let addr = SocketAddr::from((bind_ip, port));
-    tracing::info!("AetherCast Weather Server v2.4 listening on http://{}", addr);
+    tracing::info!("AetherCast Weather Server v3.0 listening on http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -224,7 +228,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn health() -> impl IntoResponse {
-    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "2.4.0" }))
+    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "3.0.0" }))
 }
 
 async fn list_cities(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {
@@ -344,11 +348,35 @@ async fn verify_snapshots(
     Ok(Json(e.verify_city_snapshots(&city_id).await?))
 }
 
+#[derive(Deserialize)]
+struct SpatialFieldQuery {
+    south: f64,
+    west: f64,
+    north: f64,
+    east: f64,
+    #[serde(default)]
+    hour: u8,
+}
+
+async fn get_spatial_field(
+    State(e): State<AppState>,
+    Query(q): Query<SpatialFieldQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(e.get_spatial_field(q.south, q.west, q.north, q.east, q.hour).await?))
+}
+
 async fn plan_trip(
     State(e): State<AppState>,
     Json(req): Json<TripPlanRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     Ok(Json(e.plan_trip(req).await?))
+}
+
+async fn plan_route_weather(
+    State(e): State<AppState>,
+    Json(req): Json<RouteWeatherRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(e.plan_route_weather(req).await?))
 }
 
 async fn get_telemetry(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {

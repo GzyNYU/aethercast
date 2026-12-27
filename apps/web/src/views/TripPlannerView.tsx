@@ -29,6 +29,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { RouteWeatherPanel } from '../components/RouteWeatherPanel';
 import { WeatherIcon } from '../components/WeatherIcon';
 import { isNativeMobile } from '../lib/platform';
 import { transport } from '../lib/transport';
@@ -167,6 +168,7 @@ export const TripPlannerView: React.FC = () => {
   const [searching, setSearching] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [plannerMode, setPlannerMode] = useState<'destination' | 'route'>('destination');
 
   const reqSeqRef = useRef(0);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -361,8 +363,26 @@ export const TripPlannerView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {plan && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl p-0.5 bg-slate-900/70 border border-slate-800 text-xs">
+            <button
+              onClick={() => setPlannerMode('destination')}
+              className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors ${
+                plannerMode === 'destination' ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {lang === 'zh' ? '单点行程' : 'Destination'}
+            </button>
+            <button
+              onClick={() => setPlannerMode('route')}
+              className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors ${
+                plannerMode === 'route' ? 'bg-cyan-500 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {lang === 'zh' ? '沿途路线 (A→B)' : 'Route (A → B)'}
+            </button>
+          </div>
+          {plannerMode === 'destination' && plan && (
             <button
               onClick={handleShareBrief}
               className="px-3 py-1.5 rounded-xl bg-sky-500/18 hover:bg-sky-500/28 border border-sky-400/40 text-sky-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
@@ -380,6 +400,10 @@ export const TripPlannerView: React.FC = () => {
         </div>
       </div>
 
+      {plannerMode === 'route' ? (
+        <RouteWeatherPanel />
+      ) : (
+        <>
       {/* Interactive Control Panel */}
       <div className="glass-panel rounded-2xl p-4 sm:p-5 space-y-4 border border-sky-500/20">
         {/* Row 1: Destination Picker (Saved Cities + Inline Global Ad-Hoc Search) */}
@@ -1031,6 +1055,8 @@ export const TripPlannerView: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );

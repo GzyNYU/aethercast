@@ -288,7 +288,7 @@ async fn main() -> Result<()> {
                             bt.ablation.best_single_mae,
                             bt.ablation.p10_p90_coverage_pct
                         ));
-                        // Best-effort live METAR airport ground-truth spot check (2s timeout)
+                        // Best-effort live METAR airport ground-truth vs AetherCast Fused check (timeout bounded)
                         if let Ok(Some(metar)) = tokio::time::timeout(
                             std::time::Duration::from_secs(2),
                             fetch_nearest_metar(&engine.client, city.lat, city.lon),
@@ -296,17 +296,25 @@ async fn main() -> Result<()> {
                         .await
                         {
                             if let Some(obs_t) = metar.temp_c {
+                                let (fused_s, delta_s) = match tokio::time::timeout(
+                                    std::time::Duration::from_secs(4),
+                                    engine.fetch_fused_weather(city, 1, false, None::<fn(_)>),
+                                )
+                                .await
+                                {
+                                    Ok(Ok(rep)) => {
+                                        let d = rep.current.temp_c - obs_t;
+                                        (format!("{:.1}°C", rep.current.temp_c), format!("{:+.1}°C", d))
+                                    }
+                                    _ => ("—".into(), "—".into()),
+                                };
                                 let wind_s = metar
                                     .wind_speed_ms
                                     .map(|w| format!("{w:.1} m/s"))
                                     .unwrap_or_else(|| "—".into());
-                                let pres_s = metar
-                                    .altimeter_hpa
-                                    .map(|p| format!("{p:.0} hPa"))
-                                    .unwrap_or_else(|| "—".into());
                                 metar_rows.push(format!(
-                                    "| {} | `{}` | {:.1}°C | {} | {} |",
-                                    city.name, metar.icao_id, obs_t, wind_s, pres_s
+                                    "| {} | `{}` | {:.1}°C | {} | {} | {} |",
+                                    city.name, metar.icao_id, obs_t, fused_s, delta_s, wind_s
                                 ));
                             }
                         }
@@ -404,8 +412,8 @@ async fn main() -> Result<()> {
                 md.push("".to_string());
                 md.push("## Live METAR Airport Ground-Truth Spot Check".to_string());
                 md.push("".to_string());
-                md.push("| City | ICAO Station | Observed Temp | Wind | Altimeter |".to_string());
-                md.push("| :--- | :---: | :---: | :---: | :---: |".to_string());
+                md.push("| City | ICAO Station | Observed METAR | AetherCast Fused | Δ vs METAR | Wind |".to_string());
+                md.push("| :--- | :---: | :---: | :---: | :---: | :---: |".to_string());
                 md.extend(metar_rows);
             }
             md.push("".to_string());

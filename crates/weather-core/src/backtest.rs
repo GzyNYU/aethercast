@@ -38,6 +38,7 @@ pub async fn run_historical_backtest(
     report.lead_time_curves = lt_res.ok().and_then(|r| r.ok()).unwrap_or_default();
 
     let conformal_scale = report.ablation.learned_conformal_scale;
+    let cqr_pad_c = report.ablation.cqr_pad_c;
     for entry in &report.leaderboard {
         if !entry.is_fusion && entry.sample_count >= 12 {
             let _ = storage.upsert_source_prior(
@@ -49,6 +50,7 @@ pub async fn run_historical_backtest(
                 entry.sample_count,
                 (entry.harmonic_b0, entry.harmonic_b1_cos, entry.harmonic_b2_sin),
                 conformal_scale,
+                cqr_pad_c,
             );
         }
     }

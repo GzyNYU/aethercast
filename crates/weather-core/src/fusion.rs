@@ -190,12 +190,20 @@ pub fn fuse_forecasts(
     let total_hours = (forecast_days.clamp(1, 10) as i64) * 24;
     let grid_ts: Vec<i64> = (0..total_hours).map(|h| now_hour + h * 3600).collect();
 
-    // City-level learned conformal interval scale (default 1.0 if not yet backtested)
-    let city_conformal_scale = priors
-        .values()
-        .find(|p| p.is_learned)
+    // City-level learned conformal interval scale & additive CQR floor pad (persisted in SQLite)
+    let learned_prior = priors.values().find(|p| p.is_learned);
+    let city_conformal_scale = learned_prior
         .map(|p| p.conformal_scale.clamp(0.75, 2.2))
         .unwrap_or(1.0);
+    let city_cqr_pad = learned_prior
+        .map(|p| {
+            if p.cqr_pad_c > 0.0 {
+                p.cqr_pad_c.clamp(0.0, 4.0)
+            } else {
+                (city_conformal_scale - 1.0).max(0.0) * 0.45
+            }
+        })
+        .unwrap_or(0.0);
 
     let active_ids: Vec<&str> = forecasts.iter().map(|f| f.provider_id.as_str()).collect();
 
@@ -385,10 +393,9 @@ pub fn fuse_forecasts(
         let raw_p75 = quantile(&temp_vals, 0.75);
         let raw_p90 = quantile(&temp_vals, 0.90);
 
-        // Apply hybrid CQR interval scaling + adaptive floor pad around temp_c for calibrated ~80% coverage
-        let adaptive_cqr_pad = (city_conformal_scale - 1.0).max(0.0) * 0.45;
+        // Apply persisted hybrid CQR interval scaling + additive floor pad around temp_c for calibrated ~80% coverage
         let (temp_p10, temp_p90) =
-            cqr_interval(temp_c, raw_p10, raw_p90, city_conformal_scale, adaptive_cqr_pad);
+            cqr_interval(temp_c, raw_p10, raw_p90, city_conformal_scale, city_cqr_pad);
         let temp_p25 = raw_p25;
         let temp_p75 = raw_p75;
 

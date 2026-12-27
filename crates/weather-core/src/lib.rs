@@ -208,6 +208,7 @@ mod tests {
                     harmonic_b2_sin: 0.0,
                     has_harmonic: true,
                     conformal_scale: 1.0,
+                    cqr_pad_c: 0.0,
                     mae_temp_c: Some(1.0),
                     sample_count: 50,
                     is_learned: true,
@@ -670,5 +671,29 @@ mod tests {
                 prop_assert!(h.std_c >= 0.0);
             }
         }
+    }
+
+    #[test]
+    fn test_storage_cqr_pad_round_trip() {
+        let storage = crate::storage::Storage::open_in_memory().unwrap();
+        storage
+            .upsert_source_prior(
+                "city-london",
+                "open_meteo_ecmwf",
+                1.42,
+                -0.15,
+                0.26,
+                144,
+                (-0.1, 0.2, -0.05),
+                1.28,
+                0.62,
+            )
+            .unwrap();
+        let configs = storage.get_provider_configs().unwrap();
+        let priors = storage.get_source_priors("city-london", &configs);
+        let p = priors.get("open_meteo_ecmwf").unwrap();
+        assert!(p.is_learned);
+        assert!((p.conformal_scale - 1.28).abs() < 1e-6);
+        assert!((p.cqr_pad_c - 0.62).abs() < 1e-6);
     }
 }

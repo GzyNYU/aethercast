@@ -378,7 +378,11 @@ export const liveWebEngine = {
       generated_utc: Number(j.generated ?? Math.floor(Date.now() / 1000)),
       past: mapFrames(j.radar?.past),
       nowcast: mapFrames(j.radar?.nowcast),
-      satellite: [],
+      satellite: (j.satellite?.infrared ?? []).map((it: { time: number; path: string }) => ({
+        time: it.time,
+        path: it.path,
+        tile_url_template: `${host}${it.path}/256/{z}/{x}/{y}/0/0_0.png`,
+      })),
     };
   },
 

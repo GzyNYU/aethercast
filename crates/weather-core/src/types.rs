@@ -708,6 +708,8 @@ pub struct SourcePrior {
     pub harmonic_b2_sin: f64,
     pub has_harmonic: bool,
     pub conformal_scale: f64,
+    #[serde(default)]
+    pub cqr_pad_c: f64,
     pub mae_temp_c: Option<f64>,
     pub sample_count: usize,
     pub is_learned: bool,

@@ -245,11 +245,18 @@ jobs:
         run: |
           npm --prefix apps/web ci
           npm --prefix apps/desktop ci
-      - name: Initialize & build unsigned Android APK
+      - name: Initialize, build & sign Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           export NDK_HOME="$(ls -d "$ANDROID_HOME/ndk/"* | sort -V | tail -n 1)"
-          echo "Using ANDROID_HOME=$ANDROID_HOME NDK_HOME=$NDK_HOME"
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)"
+          echo "Using ANDROID_HOME=$ANDROID_HOME NDK_HOME=$NDK_HOME BUILD_TOOLS=$BUILD_TOOLS"
           npm --prefix apps/desktop run tauri -- android init --ci
           npm --prefix apps/desktop run tauri -- android build --apk --target aarch64
           mkdir -p dist-android
@@ -257,7 +264,24 @@ jobs:
           if [ -z "$APK_SRC" ]; then
             APK_SRC="$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
           fi
-          cp "$APK_SRC" "dist-android/AetherCast_${{ github.ref_name }}_android_arm64.apk"
+          OUT_APK="dist-android/AetherCast_${{ github.ref_name }}_android_arm64.apk"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.jks
+            "$BUILD_TOOLS/zipalign" -p -f 4 "$APK_SRC" /tmp/aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks /tmp/release.jks \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$OUT_APK" \
+              /tmp/aligned.apk
+            "$BUILD_TOOLS/apksigner" verify "$OUT_APK"
+            rm -f /tmp/release.jks /tmp/aligned.apk
+            echo "Signed and verified $OUT_APK"
+          else
+            cp "$APK_SRC" "$OUT_APK"
+            echo "WARNING: ANDROID_KEYSTORE_BASE64 unset; uploaded unsigned APK"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: android-arm64

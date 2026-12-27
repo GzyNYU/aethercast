@@ -182,6 +182,7 @@ impl Storage {
                 harmonic_b2_sin REAL NOT NULL DEFAULT 0.0,
                 has_harmonic INTEGER NOT NULL DEFAULT 0,
                 conformal_scale REAL NOT NULL DEFAULT 1.0,
+                cqr_pad_c REAL NOT NULL DEFAULT 0.0,
                 PRIMARY KEY (city_id, provider_id)
             );
 
@@ -223,6 +224,7 @@ impl Storage {
             "ALTER TABLE source_priors ADD COLUMN harmonic_b2_sin REAL NOT NULL DEFAULT 0.0",
             "ALTER TABLE source_priors ADD COLUMN has_harmonic INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE source_priors ADD COLUMN conformal_scale REAL NOT NULL DEFAULT 1.0",
+            "ALTER TABLE source_priors ADD COLUMN cqr_pad_c REAL NOT NULL DEFAULT 0.0",
         ];
         for sql in alter_stmts {
             let _ = conn.execute(sql, []);
@@ -581,6 +583,7 @@ impl Storage {
                     harmonic_b2_sin: 0.0,
                     has_harmonic: false,
                     conformal_scale: 1.0,
+                    cqr_pad_c: 0.0,
                     mae_temp_c: None,
                     sample_count: 0,
                     is_learned: false,
@@ -590,7 +593,7 @@ impl Storage {
         let conn = self.conn.lock();
         if let Ok(mut stmt) = conn.prepare(
             "SELECT provider_id, weight, bias_c, mae_temp_c, sample_count,
-                    harmonic_b0, harmonic_b1_cos, harmonic_b2_sin, has_harmonic, conformal_scale
+                    harmonic_b0, harmonic_b1_cos, harmonic_b2_sin, has_harmonic, conformal_scale, cqr_pad_c
              FROM source_priors WHERE city_id = ?1",
         ) {
             if let Ok(rows) = stmt.query_map(params![city_id], |r| {
@@ -606,6 +609,7 @@ impl Storage {
                         harmonic_b2_sin: r.get(7)?,
                         has_harmonic: r.get::<_, i32>(8)? != 0,
                         conformal_scale: r.get(9)?,
+                        cqr_pad_c: r.get(10)?,
                         is_learned: true,
                     },
                 ))
@@ -629,13 +633,14 @@ impl Storage {
         sample_count: usize,
         harmonic: (f64, f64, f64),
         conformal_scale: f64,
+        cqr_pad_c: f64,
     ) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute(
             "INSERT OR REPLACE INTO source_priors
              (city_id, provider_id, weight, bias_c, mae_temp_c, sample_count, updated_at_utc,
-              harmonic_b0, harmonic_b1_cos, harmonic_b2_sin, has_harmonic, conformal_scale)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11)",
+              harmonic_b0, harmonic_b1_cos, harmonic_b2_sin, has_harmonic, conformal_scale, cqr_pad_c)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12)",
             params![
                 city_id,
                 provider_id,
@@ -647,7 +652,8 @@ impl Storage {
                 harmonic.0,
                 harmonic.1,
                 harmonic.2,
-                conformal_scale.clamp(0.7, 2.5)
+                conformal_scale.clamp(0.7, 2.5),
+                cqr_pad_c.clamp(0.0, 4.0)
             ],
         )?;
         Ok(())

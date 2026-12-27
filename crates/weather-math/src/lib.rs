@@ -431,9 +431,67 @@ pub fn cqr_interval(
     (center - half_lo, center + half_hi)
 }
 
+/// Pool Adjacent Violators (PAV) monotone isotonic probability calibration.
+/// Given pairs `(probs[i], labels[i])` with `labels[i] in {0, 1}`, returns calibrated
+/// probabilities in `[0, 1]` ordered identically to the input slice.
+pub fn isotonic_calibrate_probs(probs: &[f64], labels: &[f64]) -> Vec<f64> {
+    let n = probs.len().min(labels.len());
+    if n == 0 {
+        return vec![];
+    }
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.sort_by(|&a, &b| {
+        probs[a]
+            .partial_cmp(&probs[b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    // Stack of (sum_y, count) blocks
+    let mut blocks: Vec<(f64, usize)> = Vec::with_capacity(n);
+    for &i in &idx {
+        let y = labels[i].clamp(0.0, 1.0);
+        blocks.push((y, 1));
+        while blocks.len() >= 2 {
+            let len = blocks.len();
+            let prev = blocks[len - 2];
+            let curr = blocks[len - 1];
+            if prev.0 / prev.1 as f64 > curr.0 / curr.1 as f64 {
+                blocks[len - 2] = (prev.0 + curr.0, prev.1 + curr.1);
+                blocks.pop();
+            } else {
+                break;
+            }
+        }
+    }
+
+    let mut out = vec![0.0_f64; n];
+    let mut pos = 0usize;
+    for (sum_y, count) in blocks {
+        let val = (sum_y / count as f64).clamp(0.0, 1.0);
+        for _ in 0..count {
+            out[idx[pos]] = val;
+            pos += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_isotonic_calibrate_probs_monotone() {
+        let probs = [0.1, 0.3, 0.4, 0.7, 0.9];
+        let labels = [0.0, 1.0, 0.0, 1.0, 1.0];
+        let cal = isotonic_calibrate_probs(&probs, &labels);
+        assert_eq!(cal.len(), 5);
+        for i in 1..cal.len() {
+            assert!(cal[i] + 1e-9 >= cal[i - 1], "expected monotone: {cal:?}");
+        }
+        assert!((cal[1] - 0.5).abs() < 1e-9);
+        assert!((cal[2] - 0.5).abs() < 1e-9);
+    }
 
     #[test]
     fn test_lead_time_weight_factor_tilt() {

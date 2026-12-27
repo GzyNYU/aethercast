@@ -283,9 +283,10 @@ async fn get_spatial_field(
     north: f64,
     east: f64,
     hour: u8,
+    level: Option<String>,
 ) -> Result<SpatialWeatherGrid, String> {
     engine
-        .get_spatial_field(south, west, north, east, hour)
+        .get_spatial_field(south, west, north, east, hour, level.as_deref().unwrap_or("surface"))
         .await
         .map_err(|e| e.to_string())
 }

@@ -4,6 +4,7 @@ import initWasm, {
   wasm_dew_point_c,
   wasm_empirical_crps,
   wasm_feels_like_c,
+  wasm_isotonic_calibrate,
   wasm_lead_time_factor,
   wasm_mad_z_scores,
   wasm_median,
@@ -195,4 +196,36 @@ export function cqrInterval(
     center - (Math.max(center - rawP10, 0.25) * s + p),
     center + (Math.max(rawP90 - center, 0.25) * s + p),
   ];
+}
+
+export function isotonicCalibrateProbs(probs: number[], labels: number[]): number[] {
+  const n = Math.min(probs.length, labels.length);
+  if (n === 0) return [];
+  if (wasmReady) {
+    return Array.from(wasm_isotonic_calibrate(new Float64Array(probs), new Float64Array(labels)));
+  }
+  const idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => probs[a] - probs[b]);
+  const blocks: [number, number][] = [];
+  for (const i of idx) {
+    const y = Math.max(0, Math.min(1, labels[i]));
+    blocks.push([y, 1]);
+    while (blocks.length >= 2) {
+      const len = blocks.length;
+      const prev = blocks[len - 2];
+      const curr = blocks[len - 1];
+      if (prev[0] / prev[1] > curr[0] / curr[1]) {
+        blocks[len - 2] = [prev[0] + curr[0], prev[1] + curr[1]];
+        blocks.pop();
+      } else {
+        break;
+      }
+    }
+  }
+  const out = new Array<number>(n);
+  let pos = 0;
+  for (const [sumY, cnt] of blocks) {
+    const v = Math.max(0, Math.min(1, sumY / cnt));
+    for (let k = 0; k < cnt; k++) out[idx[pos++]] = v;
+  }
+  return out;
 }

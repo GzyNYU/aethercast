@@ -14,10 +14,19 @@ use weather_core::WeatherEngine;
 
 const BENCHMARKS_MD: &str = include_str!("../../../docs/BENCHMARKS.md");
 const METHODOLOGY_MD: &str = include_str!("../../../docs/METHODOLOGY.md");
+const WEATHER_CARD_HTML: &str = include_str!("../assets/weather-card.html");
+const UI_CARD_URI: &str = "ui://aethercast/weather-card.html";
 
 fn resources_schema() -> Value {
     json!({
         "resources": [
+            {
+                "uri": UI_CARD_URI,
+                "name": "AetherCast Interactive Weather Card",
+                "description": "Self-contained SEP-1865 MCP App rendering multi-model spaghetti curves, P10–P90 CQR uncertainty bands, route corridor risks, and ERA5 backtest charts.",
+                "mimeType": "text/html;profile=mcp-app",
+                "_meta": { "ui": { "prefersBorder": false } }
+            },
             {
                 "uri": "weather://benchmarks/latest",
                 "name": "Global 12-City ERA5 Benchmark",
@@ -65,6 +74,10 @@ fn tools_schema() -> Value {
             {
                 "name": "get_weather_forecast",
                 "description": "Fetch AetherCast 7-source fused forecast (6 NWP + ECMWF AIFS AI + MET Norway) plus 51-member ECMWF IFS ensemble spread and WBGT heat-stress index for any global location.",
+                "_meta": {
+                    "ui": { "resourceUri": UI_CARD_URI },
+                    "ui/resourceUri": UI_CARD_URI
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -77,6 +90,10 @@ fn tools_schema() -> Value {
             {
                 "name": "run_model_backtest",
                 "description": "Run strictly causal ERA5 backtesting comparing v2 Huber+harmonic fusion, v1 median baseline, ECMWF AIFS (AI), and physical NWP models, including Day 1-5 lead-time skill decay curves.",
+                "_meta": {
+                    "ui": { "resourceUri": UI_CARD_URI },
+                    "ui/resourceUri": UI_CARD_URI
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -111,6 +128,10 @@ fn tools_schema() -> Value {
             {
                 "name": "get_route_weather",
                 "description": "Evaluate corridor weather hazards along a driving or cycling route (OSRM geometry + 6 ETA-aligned Open-Meteo waypoints).",
+                "_meta": {
+                    "ui": { "resourceUri": UI_CARD_URI },
+                    "ui/resourceUri": UI_CARD_URI
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -171,6 +192,18 @@ async fn handle_request(engine: &WeatherEngine, req: &Value) -> Option<Value> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             match uri {
+                UI_CARD_URI => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "contents": [{
+                            "uri": uri,
+                            "mimeType": "text/html;profile=mcp-app",
+                            "text": WEATHER_CARD_HTML,
+                            "_meta": { "ui": { "prefersBorder": false } }
+                        }]
+                    }
+                })),
                 "weather://benchmarks/latest" => Some(json!({
                     "jsonrpc": "2.0",
                     "id": id,
@@ -238,13 +271,17 @@ async fn handle_request(engine: &WeatherEngine, req: &Value) -> Option<Value> {
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             let call_res = dispatch_tool(engine, tool, &args).await;
             match call_res {
-                Ok(text) => Some(json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": {
-                        "content": [{ "type": "text", "text": text }]
-                    }
-                })),
+                Ok(structured) => {
+                    let text = serde_json::to_string_pretty(&structured).unwrap_or_default();
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{ "type": "text", "text": text }],
+                            "structuredContent": structured
+                        }
+                    }))
+                }
                 Err(err) => Some(json!({
                     "jsonrpc": "2.0",
                     "id": id,
@@ -263,7 +300,7 @@ async fn handle_request(engine: &WeatherEngine, req: &Value) -> Option<Value> {
     }
 }
 
-async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Result<String> {
+async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Result<Value> {
     match name {
         "get_weather_forecast" => {
             let query = args
@@ -280,7 +317,27 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
             let rep = engine
                 .fetch_fused_weather(&city, days.clamp(1, 7), false, None::<fn(_)>)
                 .await?;
-            let summary = json!({
+            let hourly_preview: Vec<Value> = rep
+                .hourly
+                .iter()
+                .take(48)
+                .map(|h| {
+                    let models: Vec<f64> = h
+                        .contributions
+                        .iter()
+                        .filter_map(|c| c.bias_adjusted_temp_c.or(c.raw_temp_c))
+                        .collect();
+                    json!({
+                        "timestamp": h.timestamp,
+                        "temp_c": h.temp_c,
+                        "p10_c": h.temp_p10,
+                        "p90_c": h.temp_p90,
+                        "models": models,
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "kind": "forecast",
                 "city": rep.city.name,
                 "country": rep.city.country,
                 "elevation_m": rep.city.elevation_m,
@@ -299,6 +356,11 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
                     "consensus_score": rep.current.consensus_score,
                     "n_eff": rep.current.effective_independent_sources,
                 },
+                "hourly_preview": hourly_preview,
+                "metar": rep.metar_observation.as_ref().map(|m| json!({
+                    "icao_id": m.icao_id,
+                    "temp_c": m.temp_c,
+                })),
                 "ensemble": rep.ensemble.as_ref().map(|e| json!({
                     "model": e.model,
                     "members": e.member_count,
@@ -306,8 +368,7 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
                 })),
                 "daily": rep.daily,
                 "divergence_alerts": rep.divergence_alerts,
-            });
-            Ok(serde_json::to_string_pretty(&summary)?)
+            }))
         }
         "run_model_backtest" => {
             let query = args
@@ -323,13 +384,14 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
                 .ok_or_else(|| anyhow::anyhow!("City not found: {query}"))?;
             let _ = engine.add_city(city.clone())?;
             let bt = engine.run_backtest(&city.id, days.clamp(4, 14)).await?;
-            Ok(serde_json::to_string_pretty(&json!({
+            Ok(json!({
+                "kind": "backtest",
                 "city": bt.city.name,
                 "window": format!("{} -> {}", bt.start_date, bt.end_date),
                 "ablation": bt.ablation,
                 "leaderboard": bt.leaderboard,
                 "lead_time_curves": bt.lead_time_curves,
-            }))?)
+            }))
         }
         "plan_trip_weather" => {
             let query = args
@@ -351,7 +413,7 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
                     time_window: args.get("time_window").and_then(|v| v.as_str()).unwrap_or("daytime").into(),
                 })
                 .await?;
-            Ok(serde_json::to_string_pretty(&plan)?)
+            Ok(serde_json::to_value(plan)?)
         }
         "get_route_weather" => {
             let origin = args
@@ -372,7 +434,11 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
                     mode: mode.into(),
                 })
                 .await?;
-            Ok(serde_json::to_string_pretty(&report)?)
+            let mut val = serde_json::to_value(report)?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("kind".into(), json!("route"));
+            }
+            Ok(val)
         }
         other => Err(anyhow::anyhow!("Unknown tool: {other}")),
     }
@@ -454,12 +520,23 @@ mod tests {
         let list = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 4);
+        assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], UI_CARD_URI);
 
         let rlist = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" }))
             .await
             .unwrap();
-        assert_eq!(rlist["result"]["resources"].as_array().unwrap().len(), 2);
+        assert_eq!(rlist["result"]["resources"].as_array().unwrap().len(), 3);
+
+        let uiread = handle_request(
+            &engine,
+            &json!({ "jsonrpc": "2.0", "id": 33, "method": "resources/read", "params": { "uri": UI_CARD_URI } }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(uiread["result"]["contents"][0]["mimeType"], "text/html;profile=mcp-app");
+        assert!(uiread["result"]["contents"][0]["text"].as_str().unwrap().contains("AetherCast Weather Card"));
 
         let rread = handle_request(
             &engine,

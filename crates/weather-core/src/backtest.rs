@@ -5,14 +5,14 @@ use crate::providers::open_meteo::{
 use crate::storage::Storage;
 use crate::types::{
     AblationSummary, BacktestHourlyPoint, BacktestReport, City, HourlyBiasRow,
-    LeadTimeBucketMetric, ModelAccuracyEntry, SnapshotVerificationReport,
+    LeadTimeBucketMetric, ModelAccuracyEntry, PrecipReliabilityBin, SnapshotVerificationReport,
 };
 use anyhow::{anyhow, Result};
 use chrono::{Duration, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
 use reqwest::Client;
 use std::collections::{BTreeMap, HashMap};
-pub use weather_math::{eval_harmonic, fit_diurnal_harmonic};
+pub use weather_math::{eval_harmonic, fit_diurnal_harmonic, isotonic_calibrate_probs};
 
 pub async fn run_historical_backtest(
     client: &Client,
@@ -95,6 +95,8 @@ pub fn evaluate_dataset(
     let conformal_lr = 0.05_f64;
     let mut covered_count = 0usize;
     let mut rain_truth_sum = 0.0_f64;
+    let mut precip_prob_history: Vec<f64> = Vec::new();
+    let mut precip_label_history: Vec<f64> = Vec::new();
 
     #[derive(Default)]
     struct EvalAcc {
@@ -239,6 +241,8 @@ pub fn evaluate_dataset(
         if t >= warmup {
             evaluated_hours += 1;
             rain_truth_sum += rain_truth;
+            precip_prob_history.push(v2_precip_prob);
+            precip_label_history.push(rain_truth);
             let in_band = truth_t >= v2_p10 && truth_t <= v2_p90;
             if in_band {
                 covered_count += 1;
@@ -486,6 +490,54 @@ pub fn evaluate_dataset(
         0.0
     };
 
+    // PAV isotonic precipitation probability calibration & 5-bin reliability diagram
+    let cal_probs = isotonic_calibrate_probs(&precip_prob_history, &precip_label_history);
+    let cal_brier = if !cal_probs.is_empty() {
+        cal_probs
+            .iter()
+            .zip(&precip_label_history)
+            .map(|(p, y)| (p - y).powi(2))
+            .sum::<f64>()
+            / cal_probs.len() as f64
+    } else {
+        0.0
+    };
+    let calibrated_bss_precip = if brier_clim > 1e-4 {
+        (1.0 - cal_brier / brier_clim).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let mut bins: Vec<(f64, f64, usize)> = vec![(0.0, 0.0, 0); 5];
+    for (&p, &y) in precip_prob_history.iter().zip(&precip_label_history) {
+        let bi = ((p * 5.0).floor() as usize).min(4);
+        bins[bi].0 += p;
+        bins[bi].1 += y;
+        bins[bi].2 += 1;
+    }
+    let precip_reliability_bins: Vec<PrecipReliabilityBin> = bins
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (_, _, c))| *c > 0)
+        .map(|(i, (ps, ys, c))| PrecipReliabilityBin {
+            bin_center_pct: (i as f64 + 0.5) * 20.0,
+            forecast_mean_pct: round1((ps / c as f64) * 100.0),
+            observed_freq_pct: round1((ys / c as f64) * 100.0),
+            count: c,
+        })
+        .collect();
+
+    let v1_wind_mae_ms = if v1_acc.wind_n > 0 {
+        v1_acc.wind_abs_sum / v1_acc.wind_n as f64
+    } else {
+        0.0
+    };
+    let v2_wind_mae_ms = if v2_acc.wind_n > 0 {
+        v2_acc.wind_abs_sum / v2_acc.wind_n as f64
+    } else {
+        0.0
+    };
+
     let ablation = AblationSummary {
         best_single_model: best_single_name.clone(),
         best_single_mae: round3(best_single_mae),
@@ -499,6 +551,10 @@ pub fn evaluate_dataset(
         improvement_vs_v1_pct: round1(imp_v1),
         improvement_vs_best_single_pct: round1(imp_single),
         brier_skill_score_precip: round3(brier_skill_score_precip),
+        calibrated_bss_precip: round3(calibrated_bss_precip),
+        v1_wind_mae_ms: round3(v1_wind_mae_ms),
+        v2_wind_mae_ms: round3(v2_wind_mae_ms),
+        precip_reliability_bins,
         summary_zh: format!(
             "在 {} 过去 {} 小时严格因果回测中，v2（动态 Huber + 24h 谐波日变化校准）MAE 为 {:.2}°C（CRPS {:.2}°C），相比原版 v1 中位数（{:.2}°C）误差{} {:.1}%，对比最优单模型 {}（{:.2}°C）{} {:.1}%；保形校准后 P10–P90 置信带实测覆盖率 {:.1}%（缩放系数 α={:.2}），已写回本地 SQLite。",
             city.local_name.as_deref().unwrap_or(&city.name),

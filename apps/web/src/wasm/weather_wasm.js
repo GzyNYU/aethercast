@@ -61,6 +61,29 @@ export function wasm_feels_like_c(temp_c, rh_pct, wind_ms) {
 }
 
 /**
+ * @param {Float64Array | number[]} probs
+ * @param {Float64Array | number[]} labels
+ * @returns {Float64Array}
+ */
+export function wasm_isotonic_calibrate(probs, labels) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF64ToWasm0(probs, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(labels, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+        throw e;
+    }
+    const ret = wasm.wasm_isotonic_calibrate(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * @param {string} provider_id
  * @param {number} lead_hours
  * @returns {number}

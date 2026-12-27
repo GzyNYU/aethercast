@@ -11,6 +11,8 @@ export function wasm_empirical_crps(members: Float64Array | number[], y: number)
 
 export function wasm_feels_like_c(temp_c: number, rh_pct: number, wind_ms: number): number;
 
+export function wasm_isotonic_calibrate(probs: Float64Array | number[], labels: Float64Array | number[]): Float64Array;
+
 export function wasm_lead_time_factor(provider_id: string, lead_hours: number): number;
 
 export function wasm_mad_z_scores(vals: Float64Array | number[], mad_floor: number): Float64Array;
@@ -34,6 +36,7 @@ export interface InitOutput {
     readonly wasm_dew_point_c: (a: number, b: number) => number;
     readonly wasm_empirical_crps: (a: number, b: number, c: number) => number;
     readonly wasm_feels_like_c: (a: number, b: number, c: number) => number;
+    readonly wasm_isotonic_calibrate: (a: number, b: number, c: number, d: number) => [number, number];
     readonly wasm_lead_time_factor: (a: number, b: number, c: number) => number;
     readonly wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
     readonly wasm_median: (a: number, b: number) => number;

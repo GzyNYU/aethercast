@@ -1,6 +1,6 @@
 import React from 'react';
 import { Cloud, Radar, Wind } from 'lucide-react';
-import type { City } from '../lib/types';
+import type { AtmosphericLevel, City } from '../lib/types';
 import { cityDisplayName } from '../lib/units';
 
 export type BasemapMode = 'dark' | 'satellite' | 'light' | 'street';
@@ -8,6 +8,8 @@ export type BasemapMode = 'dark' | 'satellite' | 'light' | 'street';
 interface MapControlsBarProps {
   basemapMode: BasemapMode;
   setBasemapMode: (m: BasemapMode) => void;
+  level: AtmosphericLevel;
+  setLevel: (l: AtmosphericLevel) => void;
   showRadar: boolean;
   setShowRadar: React.Dispatch<React.SetStateAction<boolean>>;
   showSatelliteIr: boolean;
@@ -27,6 +29,8 @@ interface MapControlsBarProps {
 export const MapControlsBar: React.FC<MapControlsBarProps> = ({
   basemapMode,
   setBasemapMode,
+  level,
+  setLevel,
   showRadar,
   setShowRadar,
   showSatelliteIr,
@@ -99,6 +103,26 @@ export const MapControlsBar: React.FC<MapControlsBarProps> = ({
       <Wind className="w-3.5 h-3.5" />
       {lang === 'zh' ? '风场流线' : 'Wind'}
     </button>
+
+    <div className="flex items-center p-0.5 rounded-lg glass-card text-[11px]" role="group" aria-label="Atmospheric Level">
+      {(
+        [
+          ['surface', '地面', 'Surface'],
+          ['850hpa', '850hPa', '850 hPa'],
+          ['500hpa', '500hPa', '500 hPa'],
+        ] as [AtmosphericLevel, string, string][]
+      ).map(([lvl, zh, en]) => (
+        <button
+          key={lvl}
+          onClick={() => setLevel(lvl)}
+          className={`px-2 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+            level === lvl ? 'bg-violet-500 text-white' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {lang === 'zh' ? zh : en}
+        </button>
+      ))}
+    </div>
 
     <button
       onClick={() => setShowIsobars((v) => !v)}

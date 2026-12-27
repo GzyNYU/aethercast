@@ -501,6 +501,14 @@ pub struct HourlyBiasRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrecipReliabilityBin {
+    pub bin_center_pct: f64,
+    pub forecast_mean_pct: f64,
+    pub observed_freq_pct: f64,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AblationSummary {
     pub best_single_model: String,
     pub best_single_mae: f64,
@@ -516,6 +524,14 @@ pub struct AblationSummary {
     pub improvement_vs_best_single_pct: f64,
     #[serde(default)]
     pub brier_skill_score_precip: f64,
+    #[serde(default)]
+    pub calibrated_bss_precip: f64,
+    #[serde(default)]
+    pub v1_wind_mae_ms: f64,
+    #[serde(default)]
+    pub v2_wind_mae_ms: f64,
+    #[serde(default)]
+    pub precip_reliability_bins: Vec<PrecipReliabilityBin>,
     pub summary_zh: String,
     pub summary_en: String,
 }
@@ -738,6 +754,12 @@ pub struct SpatialGridPoint {
     pub pressure_hpa: f64,
     pub precip_mm: f64,
     pub cloud_cover_pct: f64,
+    #[serde(default)]
+    pub geopotential_height_m: Option<f64>,
+}
+
+fn default_surface_level() -> String {
+    "surface".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -749,6 +771,8 @@ pub struct SpatialWeatherGrid {
     pub north: f64,
     pub east: f64,
     pub forecast_hour_offset: u8,
+    #[serde(default = "default_surface_level")]
+    pub level: String,
     pub points: Vec<SpatialGridPoint>,
 }
 

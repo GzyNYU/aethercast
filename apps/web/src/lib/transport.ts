@@ -243,11 +243,12 @@ export const transport = {
     west: number,
     north: number,
     east: number,
-    hour = 0
+    hour = 0,
+    level: 'surface' | '850hpa' | '500hpa' = 'surface'
   ): Promise<SpatialWeatherGrid> {
-    if (isDemoMode()) return demoTransport.getSpatialField(south, west, north, east, hour);
+    if (isDemoMode()) return demoTransport.getSpatialField(south, west, north, east, hour, level);
     if (isDesktopRuntime()) {
-      return invoke<SpatialWeatherGrid>('get_spatial_field', { south, west, north, east, hour });
+      return invoke<SpatialWeatherGrid>('get_spatial_field', { south, west, north, east, hour, level });
     }
     const qs = new URLSearchParams({
       south: String(south),
@@ -255,6 +256,7 @@ export const transport = {
       north: String(north),
       east: String(east),
       hour: String(hour),
+      level,
     });
     return httpJson<SpatialWeatherGrid>(`/api/map/field?${qs.toString()}`);
   },

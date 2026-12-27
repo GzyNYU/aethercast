@@ -148,9 +148,10 @@ export const demoTransport = {
     west: number,
     north: number,
     east: number,
-    hourOffset = 0
+    hourOffset = 0,
+    level: 'surface' | '850hpa' | '500hpa' = 'surface'
   ): Promise<SpatialWeatherGrid> {
-    return liveWebEngine.getSpatialField(south, west, north, east, hourOffset);
+    return liveWebEngine.getSpatialField(south, west, north, east, hourOffset, level);
   },
 
   async planRouteWeather(req: RouteWeatherRequest): Promise<RouteWeatherReport> {

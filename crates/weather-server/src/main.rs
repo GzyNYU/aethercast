@@ -403,13 +403,22 @@ struct SpatialFieldQuery {
     east: f64,
     #[serde(default)]
     hour: u8,
+    #[serde(default = "default_level")]
+    level: String,
+}
+
+fn default_level() -> String {
+    "surface".to_string()
 }
 
 async fn get_spatial_field(
     State(e): State<AppState>,
     Query(q): Query<SpatialFieldQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    Ok(Json(e.get_spatial_field(q.south, q.west, q.north, q.east, q.hour).await?))
+    Ok(Json(
+        e.get_spatial_field(q.south, q.west, q.north, q.east, q.hour, &q.level)
+            .await?,
+    ))
 }
 
 async fn plan_trip(

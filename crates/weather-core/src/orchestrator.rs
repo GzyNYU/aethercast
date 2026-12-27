@@ -715,15 +715,23 @@ impl WeatherEngine {
         north: f64,
         east: f64,
         hour_offset: u8,
+        level: &str,
     ) -> Result<SpatialWeatherGrid> {
+        let norm_level = match level.trim().to_ascii_lowercase().as_str() {
+            "850hpa" | "850" => "850hpa",
+            "500hpa" | "500" => "500hpa",
+            _ => "surface",
+        };
         let key = format!(
-            "grid:{:.1}:{:.1}:{:.1}:{:.1}:{}",
+            "grid:{norm_level}:{:.1}:{:.1}:{:.1}:{:.1}:{}",
             south, west, north, east, hour_offset.min(47)
         );
         if let Some(cached) = self.resilience.grid_cache.get(&key).await {
             return Ok(cached);
         }
-        let grid = fetch_spatial_field_grid(&self.client, south, west, north, east, hour_offset).await?;
+        let grid =
+            fetch_spatial_field_grid(&self.client, south, west, north, east, hour_offset, norm_level)
+                .await?;
         self.resilience.grid_cache.insert(key, grid.clone()).await;
         Ok(grid)
     }

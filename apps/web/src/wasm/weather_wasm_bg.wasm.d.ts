@@ -6,6 +6,7 @@ export const wasm_cqr_interval_p90: (a: number, b: number, c: number, d: number,
 export const wasm_dew_point_c: (a: number, b: number) => number;
 export const wasm_empirical_crps: (a: number, b: number, c: number) => number;
 export const wasm_feels_like_c: (a: number, b: number, c: number) => number;
+export const wasm_isotonic_calibrate: (a: number, b: number, c: number, d: number) => [number, number];
 export const wasm_lead_time_factor: (a: number, b: number, c: number) => number;
 export const wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
 export const wasm_median: (a: number, b: number) => number;

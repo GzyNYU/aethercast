@@ -349,6 +349,15 @@ export interface AblationSummary {
   improvement_vs_v1_pct: number;
   improvement_vs_best_single_pct: number;
   brier_skill_score_precip?: number;
+  calibrated_bss_precip?: number;
+  v1_wind_mae_ms?: number;
+  v2_wind_mae_ms?: number;
+  precip_reliability_bins?: Array<{
+    bin_center_pct: number;
+    forecast_mean_pct: number;
+    observed_freq_pct: number;
+    count: number;
+  }>;
   summary_zh: string;
   summary_en: string;
 }
@@ -512,7 +521,10 @@ export interface SpatialGridPoint {
   pressure_hpa: number;
   precip_mm: number;
   cloud_cover_pct: number;
+  geopotential_height_m?: number | null;
 }
+
+export type AtmosphericLevel = 'surface' | '850hpa' | '500hpa';
 
 export interface SpatialWeatherGrid {
   rows: number;
@@ -522,6 +534,7 @@ export interface SpatialWeatherGrid {
   north: number;
   east: number;
   forecast_hour_offset: number;
+  level?: AtmosphericLevel | string;
   points: SpatialGridPoint[];
 }
 

@@ -391,7 +391,8 @@ export const liveWebEngine = {
     west: number,
     north: number,
     east: number,
-    hourOffset = 0
+    hourOffset = 0,
+    level: 'surface' | '850hpa' | '500hpa' = 'surface'
   ): Promise<SpatialWeatherGrid> {
     const rows = 5;
     const cols = 5;
@@ -399,6 +400,12 @@ export const liveWebEngine = {
     const n = Math.max(s + 0.5, Math.min(85, north));
     const w = Math.max(-180, Math.min(179, west));
     const e = Math.max(w + 0.5, Math.min(180, east));
+    const vars =
+      level === '850hpa'
+        ? 'temperature_850hPa,wind_speed_850hPa,wind_direction_850hPa,geopotential_height_850hPa'
+        : level === '500hpa'
+        ? 'temperature_500hPa,wind_speed_500hPa,wind_direction_500hPa,geopotential_height_500hPa'
+        : 'temperature_2m,wind_speed_10m,wind_direction_10m,surface_pressure,precipitation,cloud_cover';
     const coords: [number, number][] = [];
     for (let r = 0; r < rows; r++) {
       const lat = s + (n - s) * (r / (rows - 1));
@@ -409,7 +416,7 @@ export const liveWebEngine = {
     }
     const lats = coords.map(([la]) => la.toFixed(3)).join(',');
     const lons = coords.map(([, lo]) => lo.toFixed(3)).join(',');
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,surface_pressure,precipitation,cloud_cover&wind_speed_unit=ms&forecast_days=3&timeformat=unixtime`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=${vars}&wind_speed_unit=ms&forecast_days=3&timeformat=unixtime`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Grid HTTP ${res.status}`);
     const val = await res.json();
@@ -421,6 +428,32 @@ export const liveWebEngine = {
         const v = h[k]?.[idx] ?? h[k]?.[0];
         return typeof v === 'number' && Number.isFinite(v) ? v : fb;
       };
+      if (level === '850hpa') {
+        return {
+          lat: round(lat, 3),
+          lon: round(lon, 3),
+          temp_c: round(pick('temperature_850hPa', 0), 1),
+          wind_speed_ms: round(pick('wind_speed_850hPa', 8), 1),
+          wind_dir_deg: (pick('wind_direction_850hPa', 270) + 360) % 360,
+          pressure_hpa: 850,
+          precip_mm: 0,
+          cloud_cover_pct: 0,
+          geopotential_height_m: round(pick('geopotential_height_850hPa', 1457), 1),
+        };
+      }
+      if (level === '500hpa') {
+        return {
+          lat: round(lat, 3),
+          lon: round(lon, 3),
+          temp_c: round(pick('temperature_500hPa', -22), 1),
+          wind_speed_ms: round(pick('wind_speed_500hPa', 20), 1),
+          wind_dir_deg: (pick('wind_direction_500hPa', 275) + 360) % 360,
+          pressure_hpa: 500,
+          precip_mm: 0,
+          cloud_cover_pct: 0,
+          geopotential_height_m: round(pick('geopotential_height_500hPa', 5560), 1),
+        };
+      }
       return {
         lat: round(lat, 3),
         lon: round(lon, 3),
@@ -432,7 +465,7 @@ export const liveWebEngine = {
         cloud_cover_pct: Math.max(0, Math.min(100, pick('cloud_cover', 0))),
       };
     });
-    return { rows, cols, south: s, west: w, north: n, east: e, forecast_hour_offset: idx, points };
+    return { rows, cols, south: s, west: w, north: n, east: e, forecast_hour_offset: idx, level, points };
   },
 
   async planRouteWeather(req: RouteWeatherRequest): Promise<RouteWeatherReport> {

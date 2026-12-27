@@ -71,3 +71,8 @@ pub fn wasm_cqr_interval_p90(
 ) -> f64 {
     weather_math::cqr_interval(center, raw_p10, raw_p90, conformal_scale, cqr_pad_c).1
 }
+
+#[wasm_bindgen]
+pub fn wasm_isotonic_calibrate(probs: &[f64], labels: &[f64]) -> Vec<f64> {
+    weather_math::isotonic_calibrate_probs(probs, labels)
+}

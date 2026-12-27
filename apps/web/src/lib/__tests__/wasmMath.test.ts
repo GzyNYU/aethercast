@@ -5,6 +5,7 @@ import {
   dewPointC,
   empiricalCrps,
   feelsLikeC,
+  isotonicCalibrateProbs,
   leadTimeWeightFactor,
   madZScores,
   median,
@@ -64,5 +65,15 @@ describe('wasmMath shared meteorological primitives', () => {
     for (const icon of manifest.icons) {
       expect(icon.src.startsWith('./')).toBe(true);
     }
+  });
+
+  it('calibrates precipitation probabilities monotonically via PAV isotonic regression', () => {
+    const cal = isotonicCalibrateProbs([0.1, 0.3, 0.4, 0.7, 0.9], [0, 1, 0, 1, 1]);
+    expect(cal).toHaveLength(5);
+    for (let i = 1; i < cal.length; i++) {
+      expect(cal[i] + 1e-9).toBeGreaterThanOrEqual(cal[i - 1]);
+    }
+    expect(cal[1]).toBeCloseTo(0.5, 6);
+    expect(cal[2]).toBeCloseTo(0.5, 6);
   });
 });

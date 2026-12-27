@@ -560,6 +560,32 @@ export const BacktestLabView: React.FC = () => {
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
               {lang === 'zh' ? bt.ablation.summary_zh : bt.ablation.summary_en}
             </p>
+
+            {(bt.ablation.v2_wind_mae_ms != null || (bt.ablation.precip_reliability_bins?.length ?? 0) > 0) && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700/40 text-[11px] tabular-nums">
+                {bt.ablation.v2_wind_mae_ms != null && bt.ablation.v2_wind_mae_ms > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-cyan-500/12 border border-cyan-500/30 text-cyan-300">
+                    {lang === 'zh' ? '风速 MAE' : 'Wind MAE'}:{' '}
+                    <b>{bt.ablation.v2_wind_mae_ms.toFixed(2)}</b> m/s
+                    {bt.ablation.v1_wind_mae_ms != null ? ` (v1 ${bt.ablation.v1_wind_mae_ms.toFixed(2)})` : ''}
+                  </span>
+                )}
+                {bt.ablation.calibrated_bss_precip != null && (
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-300">
+                    {lang === 'zh' ? 'PAV 校准降水 BSS' : 'PAV Calibrated Precip BSS'}:{' '}
+                    <b>{bt.ablation.calibrated_bss_precip >= 0 ? '+' : ''}{bt.ablation.calibrated_bss_precip.toFixed(3)}</b>
+                  </span>
+                )}
+                {(bt.ablation.precip_reliability_bins ?? []).map((b) => (
+                  <span
+                    key={b.bin_center_pct}
+                    className="px-2 py-1 rounded-lg bg-slate-900/70 border border-slate-700/60 text-slate-300"
+                  >
+                    P {b.forecast_mean_pct.toFixed(0)}% → obs {b.observed_freq_pct.toFixed(0)}% (n={b.count})
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="glass-card rounded-2xl p-5 overflow-x-auto">

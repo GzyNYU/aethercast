@@ -226,6 +226,10 @@ pub enum ConsensusTier {
     Divergent,
 }
 
+fn default_one() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceContribution {
     pub provider_id: String,
@@ -235,6 +239,8 @@ pub struct SourceContribution {
     pub bias_adjusted_temp_c: Option<f64>,
     pub diurnal_bias_applied_c: f64,
     pub collinearity_discount: f64,
+    #[serde(default = "default_one")]
+    pub lead_time_factor: f64,
     pub weight: f64,
     pub effective_weight: f64,
     pub mad_z_score: Option<f64>,
@@ -504,6 +510,8 @@ pub struct AblationSummary {
     pub v1_crps: f64,
     pub p10_p90_coverage_pct: f64,
     pub learned_conformal_scale: f64,
+    #[serde(default)]
+    pub cqr_pad_c: f64,
     pub improvement_vs_v1_pct: f64,
     pub improvement_vs_best_single_pct: f64,
     #[serde(default)]

@@ -2,6 +2,20 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [4.0.0] — 2026-12-27
+
+### Added
+- **Shared Rust → WebAssembly Engine (`crates/weather-math` + `crates/weather-wasm`)** — Extracted all pure meteorological physics & fusion math into a zero-I/O crate compiled to a 33 KB browser `.wasm` bundle powering the live PWA.
+- **Lead-Time Aware Fusion & Hybrid CQR Calibration** — Dynamically shifts weights from high-resolution NWP (`ICON`/`IFS`/`MET`) on Day 1 toward `ECMWF AIFS (AI)` on Days 2–5, with sharper causal Hedge (`η=2.6`) and multiplicative + additive CQR calibration. Global 12-city Mean MAE dropped **`0.576°C → 0.518°C`** (**-37.6% vs v1 median**, **12/12 cities improved**, P10–P90 coverage **`76.4%–88.9%`**).
+- **Global Severe Weather Alerts** — Added European **MeteoAlarm** (24 countries, Atom XML) and Japan **JMA** public advisories alongside **NOAA/NWS (US)**.
+- **Live METAR Model Leaderboard (`MetarTruthCard.tsx`)** — Expandable real-time ranking of every active model and AetherCast fusion against nearest airport ICAO thermometer readings.
+- **RainViewer Infrared Satellite Layer (`Sat IR`)** — Added independent infrared cloud overlay toggle in `RadarMapView` (`MapControlsBar.tsx`).
+- **Active Weather Sentinel (`crates/weather-core/src/notify.rs`)** — Supports Generic JSON, Discord, Telegram Bot API, and `ntfy.sh` via `aethercast watch`, background `weather-server` loop, and `POST /api/alerts/test-webhook`.
+- **MCP Server v2 (`crates/weather-mcp`)** — Added `resources` (`weather://benchmarks/latest`, `weather://methodology`), `prompts` (`daily_weather_briefing`, `commute_hazard_check`, `model_accuracy_audit`), `--http <addr>` Streamable HTTP mode, `packages/aethercast-mcp` (`npx`), `server.json`, and `smithery.yaml`.
+- **Multi-Arch Docker GHCR (`docker.yml`)** — Publishes `linux/amd64` + `linux/arm64` images bundling `weather-server`, `aethercast`, and `aethercast-mcp`.
+- **Subpath-Safe Offline PWA, Android CI & iOS WidgetKit Blueprint** — Relative `manifest.json`/`sw.js` for `/demo/`, non-blocking Android APK release job, `widget_snapshot.json` writer, and SwiftUI `AetherCastWidget.swift` guide.
+- **Community Launch Kit (`docs/LAUNCH.md`)** — Ready-to-publish Show HN, Reddit, and X/Twitter posts citing verified v4.0.0 data.
+
 ## [3.0.0] — 2026-12-27
 
 ### Added

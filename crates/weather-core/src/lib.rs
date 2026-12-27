@@ -1,5 +1,6 @@
 pub mod backtest;
 pub mod fusion;
+pub mod notify;
 pub mod orchestrator;
 pub mod physics;
 pub mod planner;

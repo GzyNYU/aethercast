@@ -351,7 +351,7 @@ export const BacktestLabView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold flex items-center gap-2">
             <FlaskConical className="w-5 h-5 text-violet-400" />
-            {lang === 'zh' ? '历史回测实验室 · 24h 谐波校准与保形验证 (v3.0)' : 'Causal Backtest Lab · 24h Harmonics, CRPS & Lead-Time (v3.0)'}
+            {lang === 'zh' ? '历史回测实验室 · 24h 谐波校准与保形验证 (v4.0)' : 'Causal Backtest Lab · 24h Harmonics, CRPS & Lead-Time (v4.0)'}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === 'zh'

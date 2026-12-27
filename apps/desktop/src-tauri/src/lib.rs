@@ -174,6 +174,23 @@ async fn fetch_city_weather(
     #[cfg(mobile)]
     let _ = &unit;
 
+    // Persist compact snapshot for iOS WidgetKit extension / external desktop gadgets
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let _ = std::fs::create_dir_all(&data_dir);
+        let snap = serde_json::json!({
+            "cityName": report.city.name,
+            "tempC": report.current.temp_c,
+            "p10C": report.current.temp_p10,
+            "p90C": report.current.temp_p90,
+            "condition": report.current.condition.label_en,
+            "consensusPct": report.current.consensus_score.round() as i32,
+            "precipProbPct": report.current.precip_prob_pct.round() as i32,
+            "wbgtC": report.current.wbgt_c,
+            "updatedAtEpoch": report.fetched_at_utc,
+        });
+        let _ = std::fs::write(data_dir.join("widget_snapshot.json"), snap.to_string());
+    }
+
     if let Some(alert) = report.alerts.first() {
         let _ = show_notification_checked(
             &app,

@@ -1,9 +1,12 @@
-const CACHE_NAME = 'aethercast-v2.2-static';
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.json'];
+const CACHE_NAME = 'aethercast-v4.0-static';
+const SHELL_ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -24,8 +27,8 @@ self.addEventListener('fetch', (event) => {
   // Never intercept SSE event streams
   if (url.pathname.includes('/stream')) return;
 
-  // Network-first with cache fallback for API reads
-  if (url.pathname.startsWith('/api/')) {
+  // Network-first with cache fallback for API & live demo snapshots
+  if (url.pathname.includes('/api/') || url.pathname.includes('/demo-data/')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -40,7 +43,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets
+  // Stale-while-revalidate for static assets & WASM bundle
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(req).then((cached) => {

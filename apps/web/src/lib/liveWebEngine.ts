@@ -25,78 +25,20 @@ const OM_MODELS = [
   { id: 'open_meteo_gem', name: 'CMC GEM', param: 'gem_seamless', w: 1.0, tier: 'free_nwp' },
 ] as const;
 
-export function median(vals: number[]): number {
-  if (!vals.length) return 0;
-  const s = [...vals].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
+import {
+  cqrInterval,
+  dewPointC,
+  feelsLikeC,
+  leadTimeWeightFactor,
+  madZScores,
+  median,
+  quantile,
+  wbgtC,
+  weightedHuber,
+  wetBulbC,
+} from './wasmMath';
 
-export function quantile(vals: number[], q: number): number {
-  if (!vals.length) return 0;
-  const s = [...vals].sort((a, b) => a - b);
-  if (s.length === 1) return s[0];
-  const pos = Math.max(0, Math.min(1, q)) * (s.length - 1);
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  const frac = pos - lo;
-  return s[lo] * (1 - frac) + s[hi] * frac;
-}
-
-export function madZScores(vals: number[], minScale = 0.35): number[] {
-  if (vals.length < 3) return vals.map(() => 0);
-  const med = median(vals);
-  const mad = median(vals.map((v) => Math.abs(v - med)));
-  const scale = Math.max(1.4826 * mad, minScale);
-  return vals.map((v) => (v - med) / scale);
-}
-
-export function weightedHuber(vals: number[], weights: number[], delta = 1.5): number {
-  if (!vals.length) return 0;
-  let est = median(vals);
-  for (let iter = 0; iter < 8; iter++) {
-    let num = 0;
-    let den = 0;
-    for (let i = 0; i < vals.length; i++) {
-      const r = vals[i] - est;
-      const rw = Math.abs(r) <= delta ? 1 : delta / Math.abs(r);
-      const w = (weights[i] ?? 1) * rw;
-      num += w * vals[i];
-      den += w;
-    }
-    if (den <= 1e-9) break;
-    const next = num / den;
-    if (Math.abs(next - est) < 1e-4) {
-      est = next;
-      break;
-    }
-    est = next;
-  }
-  return est;
-}
-
-export function wetBulbC(tempC: number, rhPct: number): number {
-  const rh = Math.max(1, Math.min(100, rhPct));
-  const tw =
-    tempC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) +
-    Math.atan(tempC + rh) -
-    Math.atan(rh - 1.676331) +
-    0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) -
-    4.686035;
-  return Math.min(tw, tempC);
-}
-
-export function wbgtC(tempC: number, rhPct: number, windMs: number, uvIndex: number): number {
-  const tw = wetBulbC(tempC, rhPct);
-  const tg = tempC + (Math.max(0, Math.min(12, uvIndex)) * 0.75) / (1 + 0.15 * Math.max(0, windMs));
-  return Math.max(-50, Math.min(55, 0.7 * tw + 0.2 * tg + 0.1 * tempC));
-}
-
-export function dewPointC(tempC: number, rhPct: number): number {
-  const rh = Math.max(1, Math.min(100, rhPct));
-  const g = Math.log(rh / 100) + (17.625 * tempC) / (243.04 + tempC);
-  return Math.min(tempC, (243.04 * g) / (17.625 - g));
-}
+export { dewPointC, madZScores, median, quantile, wbgtC, weightedHuber, wetBulbC };
 
 function wmoCondition(code: number, isDay = true): CanonicalCondition {
   let category: WeatherCategory = 'clear';
@@ -246,6 +188,7 @@ export const liveWebEngine = {
 
     for (let i = startIdx; i < times.length; i++) {
       const ts = times[i];
+      const leadHours = Math.max(0, (ts - nowSec) / 3600);
       const temps: number[] = [];
       const ws: number[] = [];
       const contribs = OM_MODELS.map((m) => {
@@ -257,9 +200,10 @@ export const liveWebEngine = {
         const wd = h[`wind_direction_10m_${m.param}`]?.[i] ?? null;
         const pr = h[`surface_pressure_${m.param}`]?.[i] ?? null;
         const wc = h[`weather_code_${m.param}`]?.[i] ?? null;
+        const ltFactor = leadTimeWeightFactor(m.id, leadHours);
         if (typeof t === 'number' && Number.isFinite(t)) {
           temps.push(t);
-          ws.push(m.w);
+          ws.push(m.w * ltFactor);
         }
         return {
           provider_id: m.id,
@@ -269,8 +213,9 @@ export const liveWebEngine = {
           bias_adjusted_temp_c: typeof t === 'number' ? round(t) : null,
           diurnal_bias_applied_c: 0,
           collinearity_discount: 1,
+          lead_time_factor: round(ltFactor),
           weight: m.w,
-          effective_weight: m.w,
+          effective_weight: m.w * ltFactor,
           mad_z_score: null as number | null,
           is_outlier: false,
           humidity_pct: typeof rh === 'number' ? rh : null,
@@ -309,20 +254,27 @@ export const liveWebEngine = {
       const wSq = effWs.reduce((a, b) => a + b * b, 0);
       const nEff = wSq > 0 ? (wSum * wSum) / wSq : temps.length;
 
+      const [cqrP10, cqrP90] = cqrInterval(
+        fusedT,
+        quantile(temps, 0.1),
+        quantile(temps, 0.9),
+        1.05,
+        0.1
+      );
       hourly.push({
         timestamp: ts,
         temp_c: round(fusedT),
-        temp_p10: round(quantile(temps, 0.1)),
+        temp_p10: round(cqrP10),
         temp_p25: round(quantile(temps, 0.25)),
         temp_p75: round(quantile(temps, 0.75)),
-        temp_p90: round(quantile(temps, 0.9)),
+        temp_p90: round(cqrP90),
         temp_min: round(Math.min(...temps)),
         temp_max: round(Math.max(...temps)),
         temp_spread_std: round(stdT),
         temp_baseline_median: round(medT),
         temp_simple_mean: round(meanT),
-        conformal_scale_applied: 1.0,
-        feels_like_c: round(fusedT - wind * 0.5),
+        conformal_scale_applied: 1.05,
+        feels_like_c: round(feelsLikeC(fusedT, rh, wind)),
         dew_point_c: round(dewPointC(fusedT, rh)),
         wet_bulb_c: round(wetBulbC(fusedT, rh)),
         wbgt_c: round(wbgtC(fusedT, rh, wind, 2)),

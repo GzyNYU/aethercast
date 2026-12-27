@@ -185,6 +185,10 @@ jobs:
             label: windows-x64
             target: x86_64-pc-windows-msvc
             ext: ".exe"
+          - os: macos-latest
+            label: macos-arm64
+            target: aarch64-apple-darwin
+            ext: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -199,8 +203,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build weather-cli and weather-mcp
         run: cargo build --release -p weather-cli -p weather-mcp --target ${{ matrix.target }}
-      - name: Package archives (Linux)
-        if: matrix.os == 'ubuntu-latest'
+      - name: Package archives (Unix)
+        if: matrix.os != 'windows-latest'
         run: |
           mkdir -p dist-cli
           tar -czf dist-cli/aethercast-cli-mcp-${{ matrix.label }}.tar.gz -C target/${{ matrix.target }}/release aethercast aethercast-mcp
@@ -216,10 +220,54 @@ jobs:
           path: dist-cli/*
           if-no-files-found: error
 
+  build-android-apk:
+    name: Build Android arm64 (APK)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/desktop/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install dependencies
+        run: |
+          npm --prefix apps/web ci
+          npm --prefix apps/desktop ci
+      - name: Initialize & build unsigned Android APK
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          export NDK_HOME="$(ls -d "$ANDROID_HOME/ndk/"* | sort -V | tail -n 1)"
+          echo "Using ANDROID_HOME=$ANDROID_HOME NDK_HOME=$NDK_HOME"
+          npm --prefix apps/desktop run tauri -- android init --ci
+          npm --prefix apps/desktop run tauri -- android build --apk --target aarch64
+          mkdir -p dist-android
+          APK_SRC="$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)"
+          if [ -z "$APK_SRC" ]; then
+            APK_SRC="$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
+          fi
+          cp "$APK_SRC" "dist-android/AetherCast_${{ github.ref_name }}_android_arm64.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64
+          path: dist-android/*.apk
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release & latest.json
     runs-on: ubuntu-latest
-    needs: [build-windows-x64, build-macos-arm64, build-macos-x64, build-linux-x64, build-cli-mcp]
+    needs: [build-windows-x64, build-macos-arm64, build-macos-x64, build-linux-x64, build-cli-mcp, build-android-apk]
     if: always() && (needs.build-windows-x64.result == 'success' || needs.build-macos-arm64.result == 'success' || needs.build-macos-x64.result == 'success' || needs.build-linux-x64.result == 'success' || needs.build-cli-mcp.result == 'success') && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
@@ -238,7 +286,7 @@ jobs:
           node scripts/generate-latest-json.mjs release-flat "${{ github.ref_name }}"
           cd release-flat
           ls -lh
-          sha256sum *.dmg *.exe *.msi *.deb *.AppImage *.tar.gz *.zip 2>/dev/null > SHA256SUMS.txt || true
+          sha256sum *.dmg *.exe *.msi *.deb *.AppImage *.tar.gz *.zip *.apk 2>/dev/null > SHA256SUMS.txt || true
           cat SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

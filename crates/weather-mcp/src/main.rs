@@ -1,8 +1,63 @@
 use anyhow::Result;
+use axum::{
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
+use std::net::SocketAddr;
+use std::sync::Arc;
 use weather_core::types::{RouteWeatherRequest, TripPlanRequest};
 use weather_core::WeatherEngine;
+
+const BENCHMARKS_MD: &str = include_str!("../../../docs/BENCHMARKS.md");
+const METHODOLOGY_MD: &str = include_str!("../../../docs/METHODOLOGY.md");
+
+fn resources_schema() -> Value {
+    json!({
+        "resources": [
+            {
+                "uri": "weather://benchmarks/latest",
+                "name": "Global 12-City ERA5 Benchmark",
+                "description": "Latest automated 12-city comparison of AetherCast fusion vs ECMWF IFS, ECMWF AIFS (AI), NOAA GFS, DWD ICON, JMA GSM & CMC GEM.",
+                "mimeType": "text/markdown"
+            },
+            {
+                "uri": "weather://methodology",
+                "name": "AetherCast Fusion Methodology",
+                "description": "Detailed math specification of MAD outlier gating, Huber fusion, 24h Fourier diurnal bias, lead-time AI/physics tilt & CQR calibration.",
+                "mimeType": "text/markdown"
+            }
+        ]
+    })
+}
+
+fn prompts_schema() -> Value {
+    json!({
+        "prompts": [
+            {
+                "name": "daily_weather_briefing",
+                "description": "Generate an executive daily briefing with model agreement, ensemble spread, and outdoor comfort guidance.",
+                "arguments": [{ "name": "city", "description": "City name", "required": true }]
+            },
+            {
+                "name": "commute_hazard_check",
+                "description": "Evaluate driving or cycling route weather hazards between two locations.",
+                "arguments": [
+                    { "name": "origin", "description": "Starting location", "required": true },
+                    { "name": "destination", "description": "Destination location", "required": true }
+                ]
+            },
+            {
+                "name": "model_accuracy_audit",
+                "description": "Compare AI (ECMWF AIFS) vs physics NWP accuracy over ERA5 truth for a city.",
+                "arguments": [{ "name": "city", "description": "City name", "required": true }]
+            }
+        ]
+    })
+}
 
 fn tools_schema() -> Value {
     json!({
@@ -87,7 +142,11 @@ async fn handle_request(engine: &WeatherEngine, req: &Value) -> Option<Value> {
             "id": id,
             "result": {
                 "protocolVersion": "2024-11-05",
-                "capabilities": { "tools": {} },
+                "capabilities": {
+                    "tools": {},
+                    "resources": {},
+                    "prompts": {}
+                },
                 "serverInfo": {
                     "name": "aethercast-mcp",
                     "version": env!("CARGO_PKG_VERSION")
@@ -100,6 +159,79 @@ async fn handle_request(engine: &WeatherEngine, req: &Value) -> Option<Value> {
             "id": id,
             "result": tools_schema()
         })),
+        "resources/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": resources_schema()
+        })),
+        "resources/read" => {
+            let uri = req
+                .get("params")
+                .and_then(|p| p.get("uri"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            match uri {
+                "weather://benchmarks/latest" => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": BENCHMARKS_MD }]
+                    }
+                })),
+                "weather://methodology" => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": METHODOLOGY_MD }]
+                    }
+                })),
+                _ => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32002, "message": format!("Resource not found: {uri}") }
+                })),
+            }
+        }
+        "prompts/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": prompts_schema()
+        })),
+        "prompts/get" => {
+            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+            let pname = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let text = match pname {
+                "daily_weather_briefing" => {
+                    let city = args.get("city").and_then(|v| v.as_str()).unwrap_or("London");
+                    format!("Call get_weather_forecast for '{city}' (days=3). Summarize temperature, P10–P90 spread, WBGT comfort, 51-member ensemble uncertainty, and any divergence alerts.")
+                }
+                "commute_hazard_check" => {
+                    let orig = args.get("origin").and_then(|v| v.as_str()).unwrap_or("Boston");
+                    let dest = args.get("destination").and_then(|v| v.as_str()).unwrap_or("New York");
+                    format!("Call get_route_weather from '{orig}' to '{dest}'. Highlight the highest-risk waypoint, precipitation, crosswinds, and recommend whether to delay departure.")
+                }
+                "model_accuracy_audit" => {
+                    let city = args.get("city").and_then(|v| v.as_str()).unwrap_or("Lhasa");
+                    format!("Call run_model_backtest for '{city}' (days=7) and read weather://benchmarks/latest. Compare ECMWF AIFS (AI) vs physical NWP models and report v2 fusion skill gain.")
+                }
+                _ => {
+                    return Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32602, "message": format!("Unknown prompt: {pname}") }
+                    }));
+                }
+            };
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "description": pname,
+                    "messages": [{ "role": "user", "content": { "type": "text", "text": text } }]
+                }
+            }))
+        }
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
             let tool = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -246,9 +378,35 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
     }
 }
 
+async fn http_mcp_handler(
+    State(engine): State<Arc<WeatherEngine>>,
+    Json(req): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    match handle_request(&engine, &req).await {
+        Some(resp) => (StatusCode::OK, Json(resp)),
+        None => (StatusCode::ACCEPTED, Json(json!({ "ok": true }))),
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    let engine = WeatherEngine::new_in_memory()?;
+    let args: Vec<String> = std::env::args().collect();
+    let engine = Arc::new(WeatherEngine::new_in_memory()?);
+
+    // Optional Streamable HTTP mode: `aethercast-mcp --http 127.0.0.1:8788`
+    if let Some(pos) = args.iter().position(|a| a == "--http") {
+        let addr_str = args.get(pos + 1).map(String::as_str).unwrap_or("127.0.0.1:8788");
+        let addr: SocketAddr = addr_str.parse()?;
+        let app = Router::new()
+            .route("/health", get(|| async { Json(json!({ "ok": true, "server": "aethercast-mcp", "version": env!("CARGO_PKG_VERSION") })) }))
+            .route("/mcp", post(http_mcp_handler))
+            .with_state(engine);
+        let listener = tokio::net::TcpListener::bind(addr).await?;
+        eprintln!("aethercast-mcp Streamable HTTP listening on http://{addr}/mcp");
+        axum::serve(listener, app).await?;
+        return Ok(());
+    }
+
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 
@@ -281,12 +439,14 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn test_mcp_initialize_and_tools_list() {
+    async fn test_mcp_initialize_resources_prompts_and_tools() {
         let engine = WeatherEngine::new_in_memory().unwrap();
         let init = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
             .await
             .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "aethercast-mcp");
+        assert!(init["result"]["capabilities"].get("resources").is_some());
+        assert!(init["result"]["capabilities"].get("prompts").is_some());
 
         let notif = handle_request(&engine, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
         assert!(notif.is_none());
@@ -296,9 +456,35 @@ mod tests {
             .unwrap();
         assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
 
+        let rlist = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" }))
+            .await
+            .unwrap();
+        assert_eq!(rlist["result"]["resources"].as_array().unwrap().len(), 2);
+
+        let rread = handle_request(
+            &engine,
+            &json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": { "uri": "weather://benchmarks/latest" } }),
+        )
+        .await
+        .unwrap();
+        assert!(rread["result"]["contents"][0]["text"].as_str().unwrap().contains("Benchmark"));
+
+        let plist = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 5, "method": "prompts/list" }))
+            .await
+            .unwrap();
+        assert_eq!(plist["result"]["prompts"].as_array().unwrap().len(), 3);
+
+        let pget = handle_request(
+            &engine,
+            &json!({ "jsonrpc": "2.0", "id": 6, "method": "prompts/get", "params": { "name": "daily_weather_briefing", "arguments": { "city": "Tokyo" } } }),
+        )
+        .await
+        .unwrap();
+        assert!(pget["result"]["messages"][0]["content"]["text"].as_str().unwrap().contains("Tokyo"));
+
         let bad = handle_request(
             &engine,
-            &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "nonexistent", "arguments": {} } }),
+            &json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "nonexistent", "arguments": {} } }),
         )
         .await
         .unwrap();

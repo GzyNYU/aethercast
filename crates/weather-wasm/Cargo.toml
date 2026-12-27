@@ -1,0 +1,12 @@
+[package]
+name = "weather-wasm"
+version.workspace = true
+edition.workspace = true
+description = "WebAssembly bindings exposing AetherCast's pure Rust meteorological math engine to browsers"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+weather-math = { path = "../weather-math" }
+wasm-bindgen = "0.2"

@@ -1,4 +1,4 @@
-use crate::fusion::{empirical_crps, mad_z_scores, median, quantile, weighted_huber};
+use crate::fusion::{cqr_interval, empirical_crps, mad_z_scores, median, quantile, weighted_huber};
 use crate::providers::open_meteo::{
     fetch_archive_truth_temps, fetch_historical_dataset, fetch_lead_time_decay, HistoricalDataset,
 };
@@ -12,86 +12,7 @@ use chrono::{Duration, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
 use reqwest::Client;
 use std::collections::{BTreeMap, HashMap};
-
-/// Fit a 1st-order 24-hour Fourier harmonic diurnal bias model via ridge-regularized normal equations:
-/// b(h) = b0 + b1 * cos(2*pi*h/24) + b2 * sin(2*pi*h/24)
-/// Takes `samples` of `(local_hour_0_to_23, residual = forecast - truth)`.
-pub fn fit_diurnal_harmonic(samples: &[(f64, f64)]) -> (f64, f64, f64) {
-    if samples.len() < 12 {
-        let mean = if samples.is_empty() {
-            0.0
-        } else {
-            samples.iter().map(|(_, r)| *r).sum::<f64>() / samples.len() as f64
-        };
-        return (mean.clamp(-3.5, 3.5), 0.0, 0.0);
-    }
-    // 3x3 ridge-regularized normal equations (X^T X + lambda I) beta = X^T y
-    let mut a = [[0.0_f64; 3]; 3];
-    let mut b = [0.0_f64; 3];
-    for &(h, y) in samples {
-        let th = 2.0 * std::f64::consts::PI * h / 24.0;
-        let x = [1.0, th.cos(), th.sin()];
-        for i in 0..3 {
-            b[i] += x[i] * y;
-            for j in 0..3 {
-                a[i][j] += x[i] * x[j];
-            }
-        }
-    }
-    // Gentle L2 regularization prevents overfitting on short windows
-    a[0][0] += 1.0;
-    a[1][1] += 4.0;
-    a[2][2] += 4.0;
-
-    if let Some(beta) = solve_3x3(a, b) {
-        (
-            beta[0].clamp(-3.5, 3.5),
-            beta[1].clamp(-2.5, 2.5),
-            beta[2].clamp(-2.5, 2.5),
-        )
-    } else {
-        let mean = samples.iter().map(|(_, r)| *r).sum::<f64>() / samples.len() as f64;
-        (mean.clamp(-3.5, 3.5), 0.0, 0.0)
-    }
-}
-
-fn solve_3x3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
-    for col in 0..3 {
-        let mut pivot = col;
-        for row in (col + 1)..3 {
-            if a[row][col].abs() > a[pivot][col].abs() {
-                pivot = row;
-            }
-        }
-        if a[pivot][col].abs() < 1e-10 {
-            return None;
-        }
-        a.swap(col, pivot);
-        b.swap(col, pivot);
-        let diag = a[col][col];
-        for row in (col + 1)..3 {
-            let f = a[row][col] / diag;
-            for k in col..3 {
-                a[row][k] -= f * a[col][k];
-            }
-            b[row] -= f * b[col];
-        }
-    }
-    let mut x = [0.0_f64; 3];
-    for i in (0..3).rev() {
-        let mut sum = b[i];
-        for j in (i + 1)..3 {
-            sum -= a[i][j] * x[j];
-        }
-        x[i] = sum / a[i][i];
-    }
-    Some(x)
-}
-
-fn eval_harmonic(coeffs: (f64, f64, f64), local_hour: f64) -> f64 {
-    let th = 2.0 * std::f64::consts::PI * local_hour / 24.0;
-    (coeffs.0 + coeffs.1 * th.cos() + coeffs.2 * th.sin()).clamp(-3.5, 3.5)
-}
+pub use weather_math::{eval_harmonic, fit_diurnal_harmonic};
 
 pub async fn run_historical_backtest(
     client: &Client,
@@ -165,10 +86,11 @@ pub fn evaluate_dataset(
     let mut online_residuals: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n_models];
     let mut online_harmonics: Vec<(f64, f64, f64)> = vec![(0.0, 0.0, 0.0); n_models];
 
-    // Online Conformalized Quantile Regression (targeting 80% coverage on P10–P90)
-    let mut conformal_scale = 1.05_f64;
+    // Hybrid Adaptive Conformalized Quantile Regression (CQR, targeting 80% coverage on P10–P90)
+    let mut conformal_scale = 1.15_f64;
+    let mut cqr_pad_c = 0.35_f64;
     let target_coverage = 0.80_f64;
-    let conformal_lr = 0.04_f64;
+    let conformal_lr = 0.05_f64;
     let mut covered_count = 0usize;
     let mut rain_truth_sum = 0.0_f64;
 
@@ -193,9 +115,9 @@ pub fn evaluate_dataset(
     let mut hourly_series = Vec::new();
     let mut evaluated_hours = 0usize;
 
-    let alpha_ema = 0.07;
-    let eta_hedge = 1.15;
-    let shrinkage = 0.78;
+    let alpha_ema = 0.08;
+    let eta_hedge = 2.6;
+    let shrinkage = 0.92;
 
     for t in 0..n_steps {
         let Some(truth_t) = ds.truth_temp.get(t).copied().flatten() else {
@@ -212,8 +134,8 @@ pub fn evaluate_dataset(
             .with_timezone(&tz)
             .hour() as usize;
 
-        // Re-fit causal harmonic bias periodically (every 6 hours) from strictly past residuals
-        if t >= 12 && t % 6 == 0 {
+        // Re-fit causal harmonic bias periodically (every 4 hours) from strictly past residuals
+        if t >= 12 && t % 4 == 0 {
             for m in 0..n_models {
                 online_harmonics[m] = fit_diurnal_harmonic(&online_residuals[m]);
             }
@@ -246,7 +168,7 @@ pub fn evaluate_dataset(
             if let Some(mt) = ms.temp_c.get(t).copied().flatten() {
                 raw_vals.push(mt);
                 let bias_corr = if online_residuals[m].len() >= 12 {
-                    eval_harmonic(online_harmonics[m], local_hour as f64) * 0.80
+                    eval_harmonic(online_harmonics[m], local_hour as f64) * 0.85
                 } else {
                     0.0
                 };
@@ -275,12 +197,11 @@ pub fn evaluate_dataset(
                 adj_weights[k] *= 0.1;
             }
         }
-        let (v2_temp, _) = weighted_huber(&adj_vals, &adj_weights, 1.5);
+        let (v2_temp, _) = weighted_huber(&adj_vals, &adj_weights, 1.1);
 
         let raw_p10 = quantile(&adj_vals, 0.10);
         let raw_p90 = quantile(&adj_vals, 0.90);
-        let v2_p10 = v2_temp - (v2_temp - raw_p10).max(0.25) * conformal_scale;
-        let v2_p90 = v2_temp + (raw_p90 - v2_temp).max(0.25) * conformal_scale;
+        let (v2_p10, v2_p90) = cqr_interval(v2_temp, raw_p10, raw_p90, conformal_scale, cqr_pad_c);
 
         let v1_crps = empirical_crps(&raw_vals, truth_t);
         let v2_crps = empirical_crps(&adj_vals, truth_t);
@@ -320,10 +241,11 @@ pub fn evaluate_dataset(
             if in_band {
                 covered_count += 1;
             }
-            // Adaptive Conformal Inference (ACI) update on conformal_scale
+            // Adaptive CQR update on multiplicative scale and additive floor pad
             let err_ind = if in_band { 0.0 } else { 1.0 };
             conformal_scale = (conformal_scale + conformal_lr * (err_ind - (1.0 - target_coverage)))
-                .clamp(0.75, 2.20);
+                .clamp(0.85, 2.20);
+            cqr_pad_c = (cqr_pad_c + 0.14 * (err_ind - (1.0 - target_coverage))).clamp(0.0, 3.5);
 
             let e1 = v1_temp - truth_t;
             v1_acc.n += 1;
@@ -571,6 +493,7 @@ pub fn evaluate_dataset(
         v1_crps: round3(v1_crps_avg),
         p10_p90_coverage_pct: round1(coverage_pct),
         learned_conformal_scale: round2(conformal_scale),
+        cqr_pad_c: round2(cqr_pad_c),
         improvement_vs_v1_pct: round1(imp_v1),
         improvement_vs_best_single_pct: round1(imp_single),
         brier_skill_score_precip: round3(brier_skill_score_precip),

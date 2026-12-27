@@ -2,7 +2,7 @@ use crate::backtest::{reconcile_city_snapshots, run_historical_backtest};
 use crate::fusion::{evaluate_custom_rules, fuse_forecasts};
 use crate::planner::build_trip_plan;
 use crate::providers::aux_feeds::{
-    fetch_nearest_metar, fetch_noaa_nws_alerts, fetch_rainviewer_frames,
+    fetch_global_alerts, fetch_nearest_metar, fetch_rainviewer_frames,
 };
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
@@ -269,6 +269,7 @@ impl WeatherEngine {
         let aux_resilience = self.resilience.clone();
         let aux_lat = city.lat;
         let aux_lon = city.lon;
+        let aux_country_code = city.country_code.clone();
         let ens_days = forecast_days.min(7);
         let aux_handle = tokio::spawn(async move {
             let aqi_f = tokio::time::timeout(
@@ -276,8 +277,8 @@ impl WeatherEngine {
                 fetch_air_quality(&aux_client, aux_lat, aux_lon),
             );
             let nws_f = tokio::time::timeout(
-                Duration::from_millis(2200),
-                fetch_noaa_nws_alerts(&aux_client, aux_lat, aux_lon),
+                Duration::from_millis(2500),
+                fetch_global_alerts(&aux_client, aux_lat, aux_lon, &aux_country_code),
             );
             let metar_f = tokio::time::timeout(
                 Duration::from_millis(2200),

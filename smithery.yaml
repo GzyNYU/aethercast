@@ -1,0 +1,12 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+  commandFunction: |-
+    () => ({
+      command: "npx",
+      args: ["-y", "@gzynyu/aethercast-mcp"]
+    })
+build:
+  dockerfile: Dockerfile

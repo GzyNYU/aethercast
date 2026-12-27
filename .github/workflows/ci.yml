@@ -37,8 +37,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: mkdir -p apps/web/dist
+      - run: cargo check -p weather-wasm --target wasm32-unknown-unknown
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 

@@ -7,7 +7,6 @@ import {
   Flower2,
   Gauge,
   Mountain,
-  Plane,
   Radio,
   ShieldAlert,
   Sparkles,
@@ -16,6 +15,7 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
+import { MetarTruthCard } from '../components/MetarTruthCard';
 import { SpaghettiChart } from '../components/SpaghettiChart';
 import { WeatherIcon } from '../components/WeatherIcon';
 import { useHorizontalSwipe } from '../lib/gestures';
@@ -307,26 +307,13 @@ export const CockpitView: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row xl:flex-col gap-3 xl:items-end">
             {report.metar_observation && report.metar_observation.temp_c != null && (
-              <div className="glass-card rounded-2xl px-4 py-3 border border-emerald-500/25 min-w-[240px]">
-                <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-400 font-semibold">
-                  <span className="flex items-center gap-1.5">
-                    <Plane className="w-3.5 h-3.5" />
-                    METAR {lang === 'zh' ? '地面站实测' : 'Airport Truth'} ({report.metar_observation.icao_id})
-                  </span>
-                  <span className="tabular-nums text-slate-400">
-                    {formatLocalTime(report.metar_observation.observed_at_utc, tz)}
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between mt-1.5">
-                  <span className="text-lg font-bold tabular-nums">
-                    {formatTemp(report.metar_observation.temp_c, unit, 1)}
-                  </span>
-                  <span className="text-xs text-slate-400 tabular-nums">
-                    Δ {formatTempDelta(cur.temp_c - report.metar_observation.temp_c, unit, 1)}{' '}
-                    {lang === 'zh' ? 'vs 融合值' : 'vs Fused'}
-                  </span>
-                </div>
-              </div>
+              <MetarTruthCard
+                metar={report.metar_observation}
+                current={cur}
+                unit={unit}
+                lang={lang}
+                tz={tz}
+              />
             )}
 
             <div className="flex flex-wrap gap-2">

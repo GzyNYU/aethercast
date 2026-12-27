@@ -1,0 +1,198 @@
+import initWasm, {
+  wasm_cqr_interval_p10,
+  wasm_cqr_interval_p90,
+  wasm_dew_point_c,
+  wasm_empirical_crps,
+  wasm_feels_like_c,
+  wasm_lead_time_factor,
+  wasm_mad_z_scores,
+  wasm_median,
+  wasm_quantile,
+  wasm_wbgt_c,
+  wasm_weighted_huber,
+  wasm_wet_bulb_c,
+} from '../wasm/weather_wasm';
+
+let wasmReady = false;
+let initPromise: Promise<boolean> | null = null;
+
+/**
+ * Lazily initialize AetherCast's Rust/WASM math engine (`weather-wasm`).
+ * Safe to call multiple times; falls back cleanly to exact JS math in SSR/Vitest.
+ */
+export function initWasmMath(): Promise<boolean> {
+  if (wasmReady) return Promise.resolve(true);
+  if (initPromise) return initPromise;
+  if (typeof window === 'undefined' || typeof WebAssembly === 'undefined') {
+    return Promise.resolve(false);
+  }
+  initPromise = initWasm()
+    .then(() => {
+      wasmReady = true;
+      return true;
+    })
+    .catch(() => false);
+  return initPromise;
+}
+
+export function isWasmActive(): boolean {
+  return wasmReady;
+}
+
+export function median(vals: number[]): number {
+  if (!vals.length) return 0;
+  if (wasmReady) return wasm_median(new Float64Array(vals));
+  const s = [...vals].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+export function quantile(vals: number[], q: number): number {
+  if (!vals.length) return 0;
+  if (wasmReady) return wasm_quantile(new Float64Array(vals), q);
+  const s = [...vals].sort((a, b) => a - b);
+  if (s.length === 1) return s[0];
+  const pos = Math.max(0, Math.min(1, q)) * (s.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  const frac = pos - lo;
+  return s[lo] * (1 - frac) + s[hi] * frac;
+}
+
+export function madZScores(vals: number[], minScale = 0.35): number[] {
+  if (vals.length < 3) return vals.map(() => 0);
+  if (wasmReady) return Array.from(wasm_mad_z_scores(new Float64Array(vals), minScale));
+  const med = median(vals);
+  const absDevs = vals.map((v) => Math.abs(v - med));
+  const mad = Math.max(median(absDevs), minScale);
+  return vals.map((v) => (0.6745 * (v - med)) / mad);
+}
+
+export function weightedHuber(vals: number[], weights: number[], delta = 1.5): number {
+  if (!vals.length) return 0;
+  if (wasmReady) {
+    return wasm_weighted_huber(new Float64Array(vals), new Float64Array(weights), delta);
+  }
+  const n = Math.min(vals.length, weights.length);
+  if (n === 1) return vals[0];
+  let mu = median(vals.slice(0, n));
+  for (let iter = 0; iter < 12; iter++) {
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < n; i++) {
+      const r = Math.abs(vals[i] - mu);
+      const psi = r <= delta || r < 1e-9 ? 1 : delta / r;
+      const w = Math.max(weights[i] ?? 1, 1e-4) * psi;
+      num += w * vals[i];
+      den += w;
+    }
+    if (den <= 1e-12) break;
+    const next = num / den;
+    if (Math.abs(next - mu) < 1e-6) {
+      mu = next;
+      break;
+    }
+    mu = next;
+  }
+  return mu;
+}
+
+export function empiricalCrps(members: number[], y: number): number {
+  if (!members.length) return 0;
+  if (wasmReady) return wasm_empirical_crps(new Float64Array(members), y);
+  const m = members.length;
+  const term1 = members.reduce((acc, x) => acc + Math.abs(x - y), 0) / m;
+  if (m === 1) return term1;
+  let pair = 0;
+  for (let i = 0; i < m; i++) {
+    for (let j = 0; j < m; j++) {
+      pair += Math.abs(members[i] - members[j]);
+    }
+  }
+  return Math.max(0, term1 - pair / (2 * m * m));
+}
+
+export function wetBulbC(tempC: number, rhPct: number): number {
+  if (wasmReady) return wasm_wet_bulb_c(tempC, rhPct);
+  const rh = Math.max(1, Math.min(100, rhPct));
+  const tw =
+    tempC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) +
+    Math.atan(tempC + rh) -
+    Math.atan(rh - 1.676331) +
+    0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) -
+    4.686035;
+  return Math.min(tw, tempC);
+}
+
+export function wbgtC(tempC: number, rhPct: number, windMs: number, uvIndex: number): number {
+  if (wasmReady) return wasm_wbgt_c(tempC, rhPct, windMs, uvIndex);
+  const tw = wetBulbC(tempC, rhPct);
+  const tg = tempC + (Math.max(0, Math.min(12, uvIndex)) * 0.75) / (1 + 0.15 * Math.max(0, windMs));
+  return Math.max(-50, Math.min(55, 0.7 * tw + 0.2 * tg + 0.1 * tempC));
+}
+
+export function dewPointC(tempC: number, rhPct: number): number {
+  if (wasmReady) return wasm_dew_point_c(tempC, rhPct);
+  const rh = Math.max(1, Math.min(100, rhPct));
+  const g = Math.log(rh / 100) + (17.625 * tempC) / (243.04 + tempC);
+  return Math.min(tempC, (243.04 * g) / (17.625 - g));
+}
+
+export function feelsLikeC(tempC: number, rhPct: number, windMs: number): number {
+  if (wasmReady) return wasm_feels_like_c(tempC, rhPct, windMs);
+  const rh = Math.max(0, Math.min(100, rhPct));
+  const vKmh = Math.max(0, windMs) * 3.6;
+  if (tempC <= 10 && vKmh > 4.8) {
+    const vp = Math.pow(vKmh, 0.16);
+    return 13.12 + 0.6215 * tempC - 11.37 * vp + 0.3965 * tempC * vp;
+  }
+  const eHpa = (rh / 100) * 6.105 * Math.exp((17.27 * tempC) / (237.7 + tempC));
+  return tempC + 0.33 * eHpa - 0.7 * Math.max(0, windMs) - 4.0;
+}
+
+export function leadTimeWeightFactor(providerId: string, leadHours: number): number {
+  if (wasmReady) return wasm_lead_time_factor(providerId, leadHours);
+  if (leadHours <= 24) {
+    if (providerId === 'open_meteo_icon') return 1.08;
+    if (providerId === 'open_meteo_ecmwf' || providerId === 'met_norway') return 1.06;
+    if (providerId === 'open_meteo_aifs') return 0.98;
+    return 1.0;
+  }
+  const t = Math.max(0, Math.min(1, (leadHours - 24) / 96));
+  switch (providerId) {
+    case 'open_meteo_aifs':
+      return 0.98 + 0.34 * t;
+    case 'open_meteo_ecmwf':
+      return 1.06 + 0.06 * t;
+    case 'open_meteo_icon':
+      return 1.08 - 0.24 * t;
+    case 'open_meteo_gfs':
+      return 1.0 - 0.12 * t;
+    case 'open_meteo_jma':
+    case 'open_meteo_gem':
+      return 1.0 - 0.2 * t;
+    default:
+      return 1.0;
+  }
+}
+
+export function cqrInterval(
+  center: number,
+  rawP10: number,
+  rawP90: number,
+  conformalScale = 1.0,
+  cqrPadC = 0.0
+): [number, number] {
+  if (wasmReady) {
+    return [
+      wasm_cqr_interval_p10(center, rawP10, rawP90, conformalScale, cqrPadC),
+      wasm_cqr_interval_p90(center, rawP10, rawP90, conformalScale, cqrPadC),
+    ];
+  }
+  const s = Math.max(0.75, Math.min(2.5, conformalScale));
+  const p = Math.max(0, cqrPadC);
+  return [
+    center - (Math.max(center - rawP10, 0.25) * s + p),
+    center + (Math.max(rawP90 - center, 0.25) * s + p),
+  ];
+}

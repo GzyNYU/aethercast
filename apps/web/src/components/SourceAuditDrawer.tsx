@@ -55,7 +55,7 @@ export const SourceAuditDrawer: React.FC<Props> = ({ hour, timezone, unit, lang,
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-700/40">
           <div>
             <div className="text-xs uppercase tracking-wider text-sky-400 font-semibold">
-              {lang === 'zh' ? '四阶段融合透明审计 · v3.0' : '4-Stage Fusion Audit Trail · v3.0'}
+              {lang === 'zh' ? '四阶段融合透明审计 · v4.0' : '4-Stage Fusion Audit Trail · v4.0'}
             </div>
             <h3 className="text-xl font-bold mt-0.5 tabular-nums">{timeLabel}</h3>
           </div>

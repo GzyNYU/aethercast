@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "name": "io.github.gzynyu/aethercast",
+  "description": "Open-source 7-source weather fusion (6 NWP + ECMWF AIFS AI + MET Norway), 51-member ENS, ERA5 backtesting & OSRM route weather.",
+  "status": "active",
+  "repository": {
+    "url": "https://github.com/GzyNYU/aethercast",
+    "source": "github"
+  },
+  "version": "4.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@gzynyu/aethercast-mcp",
+      "version": "4.0.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

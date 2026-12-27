@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/weather-math",
+    "crates/weather-wasm",
     "crates/weather-core",
     "crates/weather-server",
     "crates/weather-cli",
@@ -9,5 +11,5 @@ members = [
 ]
 
 [workspace.package]
-version = "3.0.0"
+version = "4.0.0"
 edition = "2021"

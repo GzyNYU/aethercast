@@ -1,0 +1,107 @@
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp, Plane } from 'lucide-react';
+import type { FusedHourlyPoint, MetarObservation, UnitSystem } from '../lib/types';
+import { formatLocalTime, formatTemp, formatTempDelta } from '../lib/units';
+
+interface MetarTruthCardProps {
+  metar: MetarObservation;
+  current: FusedHourlyPoint;
+  unit: UnitSystem;
+  lang: 'zh' | 'en';
+  tz: string;
+}
+
+export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
+  metar,
+  current,
+  unit,
+  lang,
+  tz,
+}) => {
+  const [expanded, setExpanded] = useState(false);
+
+  if (metar.temp_c == null) return null;
+  const obsTemp = metar.temp_c;
+
+  const modelRows = [
+    {
+      id: 'fused',
+      name: lang === 'zh' ? 'AetherCast 融合值' : 'AetherCast Fused',
+      temp: current.temp_c,
+      isFused: true,
+    },
+    ...current.contributions
+      .filter((c) => c.raw_temp_c != null)
+      .map((c) => ({
+        id: c.provider_id,
+        name: c.provider_name,
+        temp: c.bias_adjusted_temp_c ?? c.raw_temp_c!,
+        isFused: false,
+      })),
+  ]
+    .map((r) => ({ ...r, delta: r.temp - obsTemp, absDelta: Math.abs(r.temp - obsTemp) }))
+    .sort((a, b) => a.absDelta - b.absDelta);
+
+  return (
+    <div className="glass-card rounded-2xl px-4 py-3 border border-emerald-500/25 min-w-[260px]">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-400 font-semibold">
+        <span className="flex items-center gap-1.5">
+          <Plane className="w-3.5 h-3.5" />
+          METAR {lang === 'zh' ? '地面站实测' : 'Airport Truth'} ({metar.icao_id})
+        </span>
+        <span className="tabular-nums text-slate-400">
+          {formatLocalTime(metar.observed_at_utc, tz)}
+        </span>
+      </div>
+      <div className="flex items-baseline justify-between mt-1.5">
+        <span className="text-lg font-bold tabular-nums">{formatTemp(obsTemp, unit, 1)}</span>
+        <span className="text-xs text-slate-400 tabular-nums">
+          Δ {formatTempDelta(current.temp_c - obsTemp, unit, 1)}{' '}
+          {lang === 'zh' ? 'vs 融合值' : 'vs Fused'}
+        </span>
+      </div>
+      {modelRows.length > 1 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-2 w-full flex items-center justify-between text-[10px] text-emerald-300/90 hover:text-emerald-200 cursor-pointer pt-1.5 border-t border-slate-700/40"
+        >
+          <span>
+            {lang === 'zh'
+              ? `各模型实测误差排行 (${modelRows.length})`
+              : `Live Model vs METAR Ranking (${modelRows.length})`}
+          </span>
+          {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
+      )}
+      {expanded && (
+        <div className="mt-2 space-y-1 text-[10px] tabular-nums max-h-40 overflow-y-auto pr-1">
+          {modelRows.map((row, idx) => (
+            <div
+              key={row.id}
+              className={`flex items-center justify-between gap-2 px-1.5 py-0.5 rounded ${
+                row.isFused ? 'bg-sky-500/15 text-sky-300 font-semibold' : 'text-slate-300'
+              }`}
+            >
+              <span className="truncate">
+                #{idx + 1} {row.name}
+              </span>
+              <span
+                className={
+                  row.absDelta <= 1.0
+                    ? 'text-emerald-400'
+                    : row.absDelta <= 2.5
+                    ? 'text-amber-400'
+                    : 'text-rose-400'
+                }
+              >
+                {formatTemp(row.temp, unit, 1)} ({row.delta >= 0 ? '+' : ''}
+                {row.delta.toFixed(1)}°)
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,458 @@
+//! Pure, dependency-free meteorological physics and robust fusion mathematics.
+//!
+//! Shared identically across native Rust (`weather-core`, CLI, MCP, desktop, iOS/Android)
+//! and browser WebAssembly (`weather-wasm`).
+
+/// Standard environmental temperature lapse rate: -6.5 °C per 1000m elevation gain.
+pub const STANDARD_LAPSE_RATE_C_PER_M: f64 = 0.0065;
+
+/// Adjust temperature from a model grid elevation to the target coordinate's true elevation.
+/// Only applies when |target_elev - grid_elev| > 100m to avoid noise on flat terrain.
+pub fn lapse_rate_adjust(temp_c: f64, grid_elev_m: Option<f64>, target_elev_m: f64) -> (f64, bool) {
+    if let Some(grid_elev) = grid_elev_m {
+        let delta_m = target_elev_m - grid_elev;
+        if delta_m.abs() > 100.0 && delta_m.abs() < 4000.0 {
+            return (temp_c - STANDARD_LAPSE_RATE_C_PER_M * delta_m, true);
+        }
+    }
+    (temp_c, false)
+}
+
+/// Dew point in °C via Magnus-Tetens approximation, physically bounded <= temp_c.
+pub fn dew_point_c(temp_c: f64, rh_pct: f64) -> f64 {
+    let rh = rh_pct.clamp(1.0, 100.0);
+    let a = 17.625;
+    let b = 243.04;
+    let gamma = (rh / 100.0).ln() + (a * temp_c) / (b + temp_c);
+    let td = (b * gamma) / (a - gamma);
+    td.min(temp_c)
+}
+
+/// Saturation vapor pressure in kPa (Tetens formula) & Vapor Pressure Deficit (kPa).
+pub fn vpd_kpa(temp_c: f64, rh_pct: f64) -> f64 {
+    let rh = rh_pct.clamp(0.0, 100.0);
+    let es = 0.61078 * ((17.27 * temp_c) / (temp_c + 237.3)).exp();
+    (es * (1.0 - rh / 100.0)).max(0.0)
+}
+
+/// Stull (2011) empirical Wet-Bulb Temperature in °C (accurate within ~0.3°C for -20..50°C).
+pub fn wet_bulb_c(temp_c: f64, rh_pct: f64) -> f64 {
+    let rh = rh_pct.clamp(1.0, 100.0);
+    let tw = temp_c * (0.151977 * (rh + 8.313659_f64).sqrt()).atan()
+        + (temp_c + rh).atan()
+        - (rh - 1.676331).atan()
+        + 0.00391838 * rh.powf(1.5) * (0.023101 * rh).atan()
+        - 4.686035;
+    tw.min(temp_c)
+}
+
+/// Outdoor Wet-Bulb Globe Temperature (WBGT) heat-stress estimate in °C.
+/// Approximates globe temperature `Tg` from UV radiation load attenuated by wind speed.
+pub fn wbgt_c(temp_c: f64, rh_pct: f64, wind_ms: f64, uv_index: f64) -> f64 {
+    let tw = wet_bulb_c(temp_c, rh_pct);
+    let tg = temp_c + (uv_index.clamp(0.0, 12.0) * 0.75) / (1.0 + 0.15 * wind_ms.max(0.0));
+    (0.7 * tw + 0.2 * tg + 0.1 * temp_c).clamp(-50.0, 55.0)
+}
+
+/// Apparent / Feels-Like temperature (°C):
+/// - Wind Chill for T <= 10°C and wind > 1.34 m/s (4.8 km/h)
+/// - NOAA Rothfusz Heat Index for T >= 27°C and RH >= 40%
+/// - Steadman apparent temperature otherwise
+pub fn feels_like_c(temp_c: f64, rh_pct: f64, wind_speed_ms: f64) -> f64 {
+    let rh = rh_pct.clamp(0.0, 100.0);
+    let v_kmh = wind_speed_ms.max(0.0) * 3.6;
+
+    if temp_c <= 10.0 && v_kmh > 4.8 {
+        let v_pow = v_kmh.powf(0.16);
+        return 13.12 + 0.6215 * temp_c - 11.37 * v_pow + 0.3965 * temp_c * v_pow;
+    }
+
+    if temp_c >= 27.0 && rh >= 40.0 {
+        let tf = temp_c * 9.0 / 5.0 + 32.0;
+        let hi_f = -42.379
+            + 2.04901523 * tf
+            + 10.14333127 * rh
+            - 0.22475541 * tf * rh
+            - 0.00683783 * tf * tf
+            - 0.05481717 * rh * rh
+            + 0.00122874 * tf * tf * rh
+            + 0.00085282 * tf * rh * rh
+            - 0.00000199 * tf * tf * rh * rh;
+        return (hi_f - 32.0) * 5.0 / 9.0;
+    }
+
+    let e_hpa = (rh / 100.0) * 6.105 * ((17.27 * temp_c) / (237.7 + temp_c)).exp();
+    temp_c + 0.33 * e_hpa - 0.70 * wind_speed_ms.max(0.0) - 4.00
+}
+
+/// Fritsch-Carlson Monotone Piecewise Cubic Hermite Interpolation (PCHIP).
+/// Preserves monotonicity without spline overshoot when aligning 3h/6h feeds to an hourly grid.
+pub fn pchip_interpolate(xs: &[f64], ys: &[f64], target_xs: &[f64]) -> Vec<f64> {
+    let n = xs.len().min(ys.len());
+    if n == 0 {
+        return vec![];
+    }
+    if n == 1 {
+        return vec![ys[0]; target_xs.len()];
+    }
+    if n == 2 {
+        let slope = if (xs[1] - xs[0]).abs() > 1e-12 {
+            (ys[1] - ys[0]) / (xs[1] - xs[0])
+        } else {
+            0.0
+        };
+        return target_xs
+            .iter()
+            .map(|&tx| {
+                if tx <= xs[0] {
+                    ys[0]
+                } else if tx >= xs[1] {
+                    ys[1]
+                } else {
+                    ys[0] + slope * (tx - xs[0])
+                }
+            })
+            .collect();
+    }
+
+    let mut h = vec![0.0; n - 1];
+    let mut delta = vec![0.0; n - 1];
+    for i in 0..(n - 1) {
+        h[i] = (xs[i + 1] - xs[i]).max(1e-9);
+        delta[i] = (ys[i + 1] - ys[i]) / h[i];
+    }
+
+    let mut d = vec![0.0; n];
+    for i in 1..(n - 1) {
+        if delta[i - 1] * delta[i] > 0.0 {
+            let w1 = 2.0 * h[i] + h[i - 1];
+            let w2 = h[i] + 2.0 * h[i - 1];
+            d[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+        } else {
+            d[i] = 0.0;
+        }
+    }
+
+    d[0] = endpoint_slope(h[0], h[1], delta[0], delta[1]);
+    d[n - 1] = endpoint_slope(h[n - 2], h[n - 3], delta[n - 2], delta[n - 3]);
+
+    target_xs
+        .iter()
+        .map(|&tx| {
+            if tx <= xs[0] {
+                return ys[0];
+            }
+            if tx >= xs[n - 1] {
+                return ys[n - 1];
+            }
+            let idx = match xs
+                .binary_search_by(|v| v.partial_cmp(&tx).unwrap_or(std::cmp::Ordering::Equal))
+            {
+                Ok(exact) => return ys[exact],
+                Err(ins) => ins.saturating_sub(1).min(n - 2),
+            };
+            let hi = h[idx];
+            let t = (tx - xs[idx]) / hi;
+            let t2 = t * t;
+            let t3 = t2 * t;
+            let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+            let h10 = t3 - 2.0 * t2 + t;
+            let h01 = -2.0 * t3 + 3.0 * t2;
+            let h11 = t3 - t2;
+            h00 * ys[idx] + h10 * hi * d[idx] + h01 * ys[idx + 1] + h11 * hi * d[idx + 1]
+        })
+        .collect()
+}
+
+fn endpoint_slope(h0: f64, h1: f64, del0: f64, del1: f64) -> f64 {
+    let mut d = ((2.0 * h0 + h1) * del0 - h0 * del1) / (h0 + h1);
+    if d.signum() != del0.signum() {
+        d = 0.0;
+    } else if (del0.signum() != del1.signum()) && (d.abs() > 3.0 * del0.abs()) {
+        d = 3.0 * del0;
+    }
+    d
+}
+
+pub fn median(vals: &[f64]) -> f64 {
+    if vals.is_empty() {
+        return 0.0;
+    }
+    let mut s = vals.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let n = s.len();
+    if n % 2 == 1 {
+        s[n / 2]
+    } else {
+        0.5 * (s[n / 2 - 1] + s[n / 2])
+    }
+}
+
+pub fn quantile(vals: &[f64], p: f64) -> f64 {
+    if vals.is_empty() {
+        return 0.0;
+    }
+    let mut s = vals.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    if s.len() == 1 {
+        return s[0];
+    }
+    let idx = p.clamp(0.0, 1.0) * (s.len() - 1) as f64;
+    let lo = idx.floor() as usize;
+    let hi = idx.ceil() as usize;
+    let frac = idx - lo as f64;
+    s[lo] * (1.0 - frac) + s[hi] * frac
+}
+
+pub fn mad_z_scores(vals: &[f64], mad_floor: f64) -> Vec<f64> {
+    if vals.len() < 3 {
+        return vec![0.0; vals.len()];
+    }
+    let med = median(vals);
+    let abs_devs: Vec<f64> = vals.iter().map(|v| (v - med).abs()).collect();
+    let mad = median(&abs_devs).max(mad_floor);
+    vals.iter().map(|v| 0.6745 * (v - med) / mad).collect()
+}
+
+pub fn weighted_huber(vals: &[f64], weights: &[f64], delta: f64) -> (f64, Vec<f64>) {
+    let n = vals.len().min(weights.len());
+    if n == 0 {
+        return (0.0, vec![]);
+    }
+    if n == 1 {
+        return (vals[0], vec![1.0]);
+    }
+    let mut mu = median(&vals[..n]);
+    let mut eff_w = vec![1.0; n];
+
+    for _ in 0..12 {
+        let mut num = 0.0;
+        let mut den = 0.0;
+        for i in 0..n {
+            let r = (vals[i] - mu).abs();
+            let psi_ratio = if r <= delta || r < 1e-9 { 1.0 } else { delta / r };
+            let wi = weights[i].max(1e-4) * psi_ratio;
+            eff_w[i] = wi;
+            num += wi * vals[i];
+            den += wi;
+        }
+        if den <= 1e-12 {
+            break;
+        }
+        let next_mu = num / den;
+        if (next_mu - mu).abs() < 1e-6 {
+            mu = next_mu;
+            break;
+        }
+        mu = next_mu;
+    }
+
+    let sum_w: f64 = eff_w.iter().sum::<f64>().max(1e-9);
+    for w in &mut eff_w {
+        *w /= sum_w;
+    }
+    (mu, eff_w)
+}
+
+/// Empirical Continuous Ranked Probability Score (CRPS) for an ensemble `members` against observation `y`.
+pub fn empirical_crps(members: &[f64], y: f64) -> f64 {
+    let m = members.len();
+    if m == 0 {
+        return 0.0;
+    }
+    let term1 = members.iter().map(|&x| (x - y).abs()).sum::<f64>() / (m as f64);
+    if m == 1 {
+        return term1;
+    }
+    let mut pair_sum = 0.0;
+    for i in 0..m {
+        for j in 0..m {
+            pair_sum += (members[i] - members[j]).abs();
+        }
+    }
+    let term2 = pair_sum / (2.0 * (m as f64) * (m as f64));
+    (term1 - term2).max(0.0)
+}
+
+/// Circularly consistent wind vector fusion in (u, v) space using Huber M-estimation.
+pub fn fuse_wind_vectors(samples: &[(f64, f64, f64)]) -> (f64, f64, f64) {
+    if samples.is_empty() {
+        return (0.0, 0.0, 1.0);
+    }
+    let mut us = Vec::with_capacity(samples.len());
+    let mut vs = Vec::with_capacity(samples.len());
+    let mut ws = Vec::with_capacity(samples.len());
+    let mut unit_sin = 0.0;
+    let mut unit_cos = 0.0;
+    let mut sum_w = 0.0;
+
+    for &(spd, dir, w) in samples {
+        let rad = dir.to_radians();
+        let u = -spd * rad.sin();
+        let v = -spd * rad.cos();
+        us.push(u);
+        vs.push(v);
+        ws.push(w);
+        unit_sin += w * rad.sin();
+        unit_cos += w * rad.cos();
+        sum_w += w;
+    }
+
+    let (u_fused, _) = weighted_huber(&us, &ws, 2.5);
+    let (v_fused, _) = weighted_huber(&vs, &ws, 2.5);
+    let speed = (u_fused * u_fused + v_fused * v_fused).sqrt();
+    let dir_deg = if speed < 0.05 {
+        samples[0].1.rem_euclid(360.0)
+    } else {
+        (-u_fused).atan2(-v_fused).to_degrees().rem_euclid(360.0)
+    };
+    let r_consensus = if sum_w > 1e-9 {
+        ((unit_sin * unit_sin + unit_cos * unit_cos).sqrt() / sum_w).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    (speed, dir_deg, r_consensus)
+}
+
+/// Fit a 1st-order 24-hour Fourier harmonic diurnal bias model via ridge-regularized normal equations:
+/// b(h) = b0 + b1 * cos(2*pi*h/24) + b2 * sin(2*pi*h/24)
+pub fn fit_diurnal_harmonic(samples: &[(f64, f64)]) -> (f64, f64, f64) {
+    if samples.len() < 12 {
+        let mean = if samples.is_empty() {
+            0.0
+        } else {
+            samples.iter().map(|(_, r)| *r).sum::<f64>() / samples.len() as f64
+        };
+        return (mean.clamp(-3.5, 3.5), 0.0, 0.0);
+    }
+    let mut a = [[0.0_f64; 3]; 3];
+    let mut b = [0.0_f64; 3];
+    for &(h, y) in samples {
+        let th = 2.0 * std::f64::consts::PI * h / 24.0;
+        let x = [1.0, th.cos(), th.sin()];
+        for i in 0..3 {
+            b[i] += x[i] * y;
+            for j in 0..3 {
+                a[i][j] += x[i] * x[j];
+            }
+        }
+    }
+    a[0][0] += 1.0;
+    a[1][1] += 4.0;
+    a[2][2] += 4.0;
+
+    if let Some(beta) = solve_3x3(a, b) {
+        (
+            beta[0].clamp(-3.5, 3.5),
+            beta[1].clamp(-2.5, 2.5),
+            beta[2].clamp(-2.5, 2.5),
+        )
+    } else {
+        let mean = samples.iter().map(|(_, r)| *r).sum::<f64>() / samples.len() as f64;
+        (mean.clamp(-3.5, 3.5), 0.0, 0.0)
+    }
+}
+
+fn solve_3x3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
+    for col in 0..3 {
+        let mut pivot = col;
+        for row in (col + 1)..3 {
+            if a[row][col].abs() > a[pivot][col].abs() {
+                pivot = row;
+            }
+        }
+        if a[pivot][col].abs() < 1e-10 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let diag = a[col][col];
+        for row in (col + 1)..3 {
+            let f = a[row][col] / diag;
+            for k in col..3 {
+                a[row][k] -= f * a[col][k];
+            }
+            b[row] -= f * b[col];
+        }
+    }
+    let mut x = [0.0_f64; 3];
+    for i in (0..3).rev() {
+        let mut sum = b[i];
+        for j in (i + 1)..3 {
+            sum -= a[i][j] * x[j];
+        }
+        x[i] = sum / a[i][i];
+    }
+    Some(x)
+}
+
+pub fn eval_harmonic(coeffs: (f64, f64, f64), local_hour: f64) -> f64 {
+    let th = 2.0 * std::f64::consts::PI * local_hour / 24.0;
+    (coeffs.0 + coeffs.1 * th.cos() + coeffs.2 * th.sin()).clamp(-3.5, 3.5)
+}
+
+/// Lead-time aware model weight tilt calibrated from our 12-city ERA5 decay benchmark:
+/// - Day 0–1 (<=24h): favor high-resolution physical NWP (ICON, ECMWF IFS, MET Norway).
+/// - Day 2–5 (>24h): smoothly ramp weight toward AI graph model (ECMWF AIFS) & IFS,
+///   while tapering shorter-horizon deterministic physics feeds.
+pub fn lead_time_weight_factor(provider_id: &str, lead_hours: f64) -> f64 {
+    if lead_hours <= 24.0 {
+        return match provider_id {
+            "open_meteo_icon" => 1.08,
+            "open_meteo_ecmwf" | "met_norway" => 1.06,
+            "open_meteo_aifs" => 0.98,
+            _ => 1.0,
+        };
+    }
+    let t = ((lead_hours - 24.0) / 96.0).clamp(0.0, 1.0);
+    match provider_id {
+        "open_meteo_aifs" => 0.98 + 0.34 * t,
+        "open_meteo_ecmwf" => 1.06 + 0.06 * t,
+        "open_meteo_icon" => 1.08 - 0.24 * t,
+        "open_meteo_gfs" => 1.00 - 0.12 * t,
+        "open_meteo_jma" | "open_meteo_gem" => 1.00 - 0.20 * t,
+        _ => 1.0,
+    }
+}
+
+/// Hybrid Conformalized Quantile Regression (CQR) interval combining multiplicative
+/// scale (`conformal_scale`) and additive floor padding (`cqr_pad_c`).
+pub fn cqr_interval(
+    center: f64,
+    raw_p10: f64,
+    raw_p90: f64,
+    conformal_scale: f64,
+    cqr_pad_c: f64,
+) -> (f64, f64) {
+    let scale = conformal_scale.clamp(0.75, 2.5);
+    let pad = cqr_pad_c.max(0.0);
+    let half_lo = (center - raw_p10).max(0.25) * scale + pad;
+    let half_hi = (raw_p90 - center).max(0.25) * scale + pad;
+    (center - half_lo, center + half_hi)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_lead_time_weight_factor_tilt() {
+        let icon_d1 = lead_time_weight_factor("open_meteo_icon", 12.0);
+        let aifs_d1 = lead_time_weight_factor("open_meteo_aifs", 12.0);
+        assert!(icon_d1 > aifs_d1);
+
+        let icon_d5 = lead_time_weight_factor("open_meteo_icon", 120.0);
+        let aifs_d5 = lead_time_weight_factor("open_meteo_aifs", 120.0);
+        assert!(aifs_d5 > 1.30);
+        assert!(aifs_d5 > icon_d5);
+        assert!((lead_time_weight_factor("unknown", 72.0) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_cqr_interval_monotonic() {
+        let (lo, hi) = cqr_interval(10.0, 9.5, 10.6, 1.2, 0.4);
+        assert!(lo < 9.5 && hi > 10.6);
+        assert!((lo - (10.0 - 0.5 * 1.2 - 0.4)).abs() < 1e-9);
+        assert!((hi - (10.0 + 0.6 * 1.2 + 0.4)).abs() < 1e-9);
+    }
+}

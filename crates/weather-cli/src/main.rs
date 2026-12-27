@@ -3,6 +3,8 @@ use chrono::Utc;
 use clap::{Parser, Subcommand};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use weather_core::notify::{dispatch_notification, evaluate_sentinel_alerts, SentinelConfig};
+use weather_core::providers::aux_feeds::fetch_nearest_metar;
 use weather_core::types::{City, RouteWeatherRequest};
 use weather_core::WeatherEngine;
 
@@ -54,6 +56,26 @@ enum Commands {
         days: u8,
         #[arg(long, default_value = "docs/BENCHMARKS.md")]
         out: PathBuf,
+    },
+    /// Active weather sentinel: evaluate forecast thresholds & dispatch Webhook / ntfy alerts
+    Watch {
+        query: String,
+        #[arg(long)]
+        webhook: Option<String>,
+        #[arg(long)]
+        ntfy: Option<String>,
+        #[arg(long, default_value_t = 60.0)]
+        rain_prob: f64,
+        #[arg(long, default_value_t = 4.0)]
+        divergence: f64,
+        #[arg(long)]
+        temp_below: Option<f64>,
+        #[arg(long)]
+        temp_above: Option<f64>,
+        #[arg(long, default_value_t = 30)]
+        interval_min: u64,
+        #[arg(long)]
+        once: bool,
     },
 }
 
@@ -238,6 +260,7 @@ async fn main() -> Result<()> {
             let mut model_sums: BTreeMap<String, (String, f64, f64, usize)> = BTreeMap::new();
             let mut lt_sums: BTreeMap<(String, u8), (String, f64, usize)> = BTreeMap::new();
             let mut city_rows = Vec::new();
+            let mut metar_rows = Vec::new();
             let mut ok_count = 0usize;
 
             for city in &cities {
@@ -247,10 +270,11 @@ async fn main() -> Result<()> {
                     Ok(bt) => {
                         ok_count += 1;
                         eprintln!(
-                            "OK (v2 MAE={:.2}°C, v1={:.2}°C, gain={:+.1}%)",
+                            "OK (v2 MAE={:.2}°C, v1={:.2}°C, gain={:+.1}%, cov={:.1}%)",
                             bt.ablation.v2_dynamic_mae,
                             bt.ablation.v1_median_mae,
-                            bt.ablation.improvement_vs_v1_pct
+                            bt.ablation.improvement_vs_v1_pct,
+                            bt.ablation.p10_p90_coverage_pct
                         );
                         city_rows.push(format!(
                             "| {} | {} | {:.0}m | {:.3} | {:.3} | {:+.1}% | {} ({:.3}) | {:.1}% |",
@@ -264,6 +288,28 @@ async fn main() -> Result<()> {
                             bt.ablation.best_single_mae,
                             bt.ablation.p10_p90_coverage_pct
                         ));
+                        // Best-effort live METAR airport ground-truth spot check (2s timeout)
+                        if let Ok(Some(metar)) = tokio::time::timeout(
+                            std::time::Duration::from_secs(2),
+                            fetch_nearest_metar(&engine.client, city.lat, city.lon),
+                        )
+                        .await
+                        {
+                            if let Some(obs_t) = metar.temp_c {
+                                let wind_s = metar
+                                    .wind_speed_ms
+                                    .map(|w| format!("{w:.1} m/s"))
+                                    .unwrap_or_else(|| "—".into());
+                                let pres_s = metar
+                                    .altimeter_hpa
+                                    .map(|p| format!("{p:.0} hPa"))
+                                    .unwrap_or_else(|| "—".into());
+                                metar_rows.push(format!(
+                                    "| {} | `{}` | {:.1}°C | {} | {} |",
+                                    city.name, metar.icao_id, obs_t, wind_s, pres_s
+                                ));
+                            }
+                        }
                         for r in &bt.leaderboard {
                             let label = match r.model_id.as_str() {
                                 "fusion_v2_huber" => "v2 Dynamic Huber + 24h Harmonic".to_string(),
@@ -354,6 +400,14 @@ async fn main() -> Result<()> {
             md.push("| City | Climate Zone | Elev. | v2 MAE (°C) | v1 MAE (°C) | Gain vs v1 | Best Single (MAE) | P10–P90 Cov. |".to_string());
             md.push("| :--- | :--- | :---: | :---: | :---: | :---: | :--- | :---: |".to_string());
             md.extend(city_rows);
+            if !metar_rows.is_empty() {
+                md.push("".to_string());
+                md.push("## Live METAR Airport Ground-Truth Spot Check".to_string());
+                md.push("".to_string());
+                md.push("| City | ICAO Station | Observed Temp | Wind | Altimeter |".to_string());
+                md.push("| :--- | :---: | :---: | :---: | :---: |".to_string());
+                md.extend(metar_rows);
+            }
             md.push("".to_string());
 
             if let Some(parent) = out.parent() {
@@ -361,6 +415,56 @@ async fn main() -> Result<()> {
             }
             std::fs::write(&out, md.join("\n"))?;
             println!("Wrote benchmark report to {}", out.display());
+        }
+        Commands::Watch {
+            query,
+            webhook,
+            ntfy,
+            rain_prob,
+            divergence,
+            temp_below,
+            temp_above,
+            interval_min,
+            once,
+        } => {
+            let city = resolve_city(&engine, &query).await?;
+            let cfg = SentinelConfig {
+                webhook_url: webhook,
+                ntfy_topic: ntfy,
+                rain_prob_threshold: rain_prob,
+                divergence_threshold_c: divergence,
+                temp_below_c: temp_below,
+                temp_above_c: temp_above,
+            };
+            loop {
+                let rep = engine
+                    .fetch_fused_weather(&city, 2, true, None::<fn(_)>)
+                    .await?;
+                let alerts = evaluate_sentinel_alerts(&rep, &cfg);
+                if alerts.is_empty() {
+                    println!(
+                        "[{}] {} — OK ({:.1}°C, consensus {:.0}%, no threshold breached)",
+                        Utc::now().format("%H:%M UTC"),
+                        rep.city.name,
+                        rep.current.temp_c,
+                        rep.current.consensus_score
+                    );
+                } else {
+                    let title = format!("AetherCast Alert · {}", rep.city.name);
+                    let body = alerts.join("\n");
+                    println!("[{}] {title}\n{body}", Utc::now().format("%H:%M UTC"));
+                    if cfg.webhook_url.is_some() || cfg.ntfy_topic.is_some() {
+                        match dispatch_notification(&engine.client, &cfg, &title, &body).await {
+                            Ok(ch) => println!("  Delivered via: {}", ch.join(", ")),
+                            Err(e) => eprintln!("  Delivery failed: {e}"),
+                        }
+                    }
+                }
+                if once {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(interval_min.max(1) * 60)).await;
+            }
         }
     }
 

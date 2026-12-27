@@ -191,3 +191,258 @@ pub async fn fetch_nearest_metar(client: &Client, lat: f64, lon: f64) -> Option<
         raw_ob: nearest.raw_ob,
     })
 }
+
+fn meteoalarm_slug(country_code: &str) -> Option<&'static str> {
+    match country_code.trim().to_ascii_uppercase().as_str() {
+        "GB" | "UK" => Some("united-kingdom"),
+        "DE" => Some("germany"),
+        "FR" => Some("france"),
+        "CH" => Some("switzerland"),
+        "ES" => Some("spain"),
+        "IT" => Some("italy"),
+        "NL" => Some("netherlands"),
+        "NO" => Some("norway"),
+        "SE" => Some("sweden"),
+        "PL" => Some("poland"),
+        "AT" => Some("austria"),
+        "BE" => Some("belgium"),
+        "PT" => Some("portugal"),
+        "DK" => Some("denmark"),
+        "FI" => Some("finland"),
+        "IE" => Some("ireland"),
+        "IS" => Some("iceland"),
+        "CZ" => Some("czechia"),
+        "GR" => Some("greece"),
+        "HU" => Some("hungary"),
+        "RO" => Some("romania"),
+        "HR" => Some("croatia"),
+        "SI" => Some("slovenia"),
+        "SK" => Some("slovakia"),
+        _ => None,
+    }
+}
+
+fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let start = block.find(&open)?;
+    let gt = block[start..].find('>')? + start + 1;
+    let close = format!("</{tag}>");
+    let end = block[gt..].find(&close)? + gt;
+    let raw = block[gt..end].trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let unescaped = raw
+        .replace("<![CDATA[", "")
+        .replace("]]>", "")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    let trimmed = unescaped.trim().to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+/// Parse MeteoAlarm legacy Atom XML feed into `WeatherAlert` records (zero extra XML deps).
+pub fn parse_meteoalarm_atom(xml: &str, max_items: usize) -> Vec<WeatherAlert> {
+    let mut alerts = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<entry") {
+        rest = &rest[start..];
+        let Some(end) = rest.find("</entry>") else {
+            break;
+        };
+        let entry = &rest[..end + "</entry>".len()];
+        rest = &rest[end + "</entry>".len()..];
+
+        let event = extract_xml_tag(entry, "cap:event")
+            .or_else(|| extract_xml_tag(entry, "title"))
+            .unwrap_or_else(|| "Weather Warning".to_string());
+        let severity = extract_xml_tag(entry, "cap:severity").unwrap_or_else(|| "Moderate".to_string());
+        let headline = extract_xml_tag(entry, "title").unwrap_or_else(|| event.clone());
+        let description = extract_xml_tag(entry, "summary")
+            .or_else(|| extract_xml_tag(entry, "content"))
+            .unwrap_or_default();
+        let effective_utc = extract_xml_tag(entry, "cap:effective")
+            .or_else(|| extract_xml_tag(entry, "updated"))
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.timestamp());
+        let expires_utc = extract_xml_tag(entry, "cap:expires")
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.timestamp());
+
+        alerts.push(WeatherAlert {
+            source: "MeteoAlarm (EU)".to_string(),
+            event,
+            severity,
+            headline,
+            description,
+            effective_utc,
+            expires_utc,
+        });
+        if alerts.len() >= max_items {
+            break;
+        }
+    }
+    alerts
+}
+
+/// Official European MeteoAlarm severe weather warnings (zero-key Atom feed).
+pub async fn fetch_meteoalarm_alerts(client: &Client, country_code: &str) -> Vec<WeatherAlert> {
+    let Some(slug) = meteoalarm_slug(country_code) else {
+        return vec![];
+    };
+    let url = format!("https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{slug}");
+    let Ok(resp) = client
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, "AetherCast/4.0 (weather-visualizer-v2)")
+        .send()
+        .await
+    else {
+        return vec![];
+    };
+    if !resp.status().is_success() {
+        return vec![];
+    }
+    let Ok(xml) = resp.text().await else {
+        return vec![];
+    };
+    parse_meteoalarm_atom(&xml, 5)
+}
+
+#[derive(Debug, Deserialize)]
+struct JmaBosaiOverview {
+    #[serde(rename = "headlineText")]
+    headline_text: Option<String>,
+    text: Option<String>,
+    #[serde(rename = "reportDatetime")]
+    report_datetime: Option<String>,
+}
+
+/// Official JMA public weather advisory summary for Japan coordinates (graceful fallback).
+pub async fn fetch_jma_japan_alerts(client: &Client, lat: f64, lon: f64) -> Vec<WeatherAlert> {
+    if !(24.0..=46.0).contains(&lat) || !(122.0..=146.0).contains(&lon) {
+        return vec![];
+    }
+    // Nearest major JMA office code heuristic (Tokyo/Osaka/Sapporo/Fukuoka/Okinawa)
+    let office = if lat >= 41.0 {
+        "016000" // Sapporo
+    } else if lat >= 34.5 && lon >= 137.0 {
+        "130000" // Tokyo
+    } else if lat >= 33.5 && lon >= 132.5 {
+        "270000" // Osaka
+    } else if lat >= 30.0 {
+        "400000" // Fukuoka
+    } else {
+        "471000" // Okinawa
+    };
+    let url = format!("https://www.jma.go.jp/bosai/forecast/data/overview_forecast/{office}.json");
+    let Ok(resp) = client
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, "AetherCast/4.0 (weather-visualizer-v2)")
+        .send()
+        .await
+    else {
+        return vec![];
+    };
+    if !resp.status().is_success() {
+        return vec![];
+    }
+    let Ok(parsed) = resp.json::<JmaBosaiOverview>().await else {
+        return vec![];
+    };
+    let headline = parsed.headline_text.unwrap_or_default().trim().to_string();
+    if headline.is_empty() {
+        return vec![];
+    }
+    let severe_keywords = ["警報", "注意報", "大雨", "暴風", "大雪", "雷", "高潮", "Warning", "Advisory"];
+    if !severe_keywords.iter().any(|k| headline.contains(k)) {
+        return vec![];
+    }
+    let severity = if headline.contains("警報") || headline.contains("Warning") {
+        "Severe"
+    } else {
+        "Moderate"
+    };
+    vec![WeatherAlert {
+        source: "JMA (Japan)".to_string(),
+        event: "JMA Weather Advisory".to_string(),
+        severity: severity.to_string(),
+        headline,
+        description: parsed.text.unwrap_or_default().trim().to_string(),
+        effective_utc: parsed
+            .report_datetime
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.timestamp()),
+        expires_utc: None,
+    }]
+}
+
+/// Unified global severe weather alert dispatcher:
+/// - US: NOAA / NWS
+/// - Europe: MeteoAlarm Atom feeds (24 countries)
+/// - Japan: JMA public advisory feed
+pub async fn fetch_global_alerts(
+    client: &Client,
+    lat: f64,
+    lon: f64,
+    country_code: &str,
+) -> Vec<WeatherAlert> {
+    if (18.0..=72.0).contains(&lat) && (-170.0..=-65.0).contains(&lon) {
+        return fetch_noaa_nws_alerts(client, lat, lon).await;
+    }
+    if meteoalarm_slug(country_code).is_some() {
+        return fetch_meteoalarm_alerts(client, country_code).await;
+    }
+    if (24.0..=46.0).contains(&lat) && (122.0..=146.0).contains(&lon) {
+        return fetch_jma_japan_alerts(client, lat, lon).await;
+    }
+    vec![]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_meteoalarm_atom() {
+        let sample = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+  <entry>
+    <title>Yellow Wind Warning for Greater London</title>
+    <summary><![CDATA[Gusts up to 65 km/h expected overnight.]]></summary>
+    <cap:event>Wind</cap:event>
+    <cap:severity>Moderate</cap:severity>
+    <cap:effective>2026-12-27T12:00:00+00:00</cap:effective>
+    <cap:expires>2026-12-28T06:00:00+00:00</cap:expires>
+  </entry>
+  <entry>
+    <title>Orange Rain Warning for South West</title>
+    <cap:event>Rain</cap:event>
+    <cap:severity>Severe</cap:severity>
+    <content>Heavy persistent rain &amp; localized flooding.</content>
+  </entry>
+</feed>"#;
+        let alerts = parse_meteoalarm_atom(sample, 5);
+        assert_eq!(alerts.len(), 2);
+        assert_eq!(alerts[0].source, "MeteoAlarm (EU)");
+        assert_eq!(alerts[0].event, "Wind");
+        assert_eq!(alerts[0].severity, "Moderate");
+        assert_eq!(alerts[0].description, "Gusts up to 65 km/h expected overnight.");
+        assert!(alerts[0].effective_utc.is_some());
+        assert_eq!(alerts[1].severity, "Severe");
+        assert_eq!(alerts[1].description, "Heavy persistent rain & localized flooding.");
+    }
+
+    #[test]
+    fn test_meteoalarm_slug_mapping() {
+        assert_eq!(meteoalarm_slug("GB"), Some("united-kingdom"));
+        assert_eq!(meteoalarm_slug("ch"), Some("switzerland"));
+        assert_eq!(meteoalarm_slug("US"), None);
+    }
+}

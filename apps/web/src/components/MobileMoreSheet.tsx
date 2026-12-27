@@ -197,7 +197,7 @@ export const MobileMoreSheet: React.FC<Props> = ({ open, onClose, onOpenAbout })
         >
           <Info className="w-3.5 h-3.5" />
           <span>
-            {lang === 'zh' ? '关于与数据源致谢' : 'About & Sources'} · AetherCast v3.0 · {runtimeLabel()}
+            {lang === 'zh' ? '关于与数据源致谢' : 'About & Sources'} · AetherCast v4.0 · {runtimeLabel()}
           </span>
         </button>
       </div>

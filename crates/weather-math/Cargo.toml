@@ -1,0 +1,5 @@
+[package]
+name = "weather-math"
+version.workspace = true
+edition.workspace = true
+description = "Pure no-I/O meteorological physics, robust fusion statistics, lead-time weighting & CQR calibration"

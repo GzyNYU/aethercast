@@ -1,0 +1,71 @@
+/* tslint:disable */
+/* eslint-disable */
+
+export function wasm_cqr_interval_p10(center: number, raw_p10: number, raw_p90: number, conformal_scale: number, cqr_pad_c: number): number;
+
+export function wasm_cqr_interval_p90(center: number, raw_p10: number, raw_p90: number, conformal_scale: number, cqr_pad_c: number): number;
+
+export function wasm_dew_point_c(temp_c: number, rh_pct: number): number;
+
+export function wasm_empirical_crps(members: Float64Array | number[], y: number): number;
+
+export function wasm_feels_like_c(temp_c: number, rh_pct: number, wind_ms: number): number;
+
+export function wasm_lead_time_factor(provider_id: string, lead_hours: number): number;
+
+export function wasm_mad_z_scores(vals: Float64Array | number[], mad_floor: number): Float64Array;
+
+export function wasm_median(vals: Float64Array | number[]): number;
+
+export function wasm_quantile(vals: Float64Array | number[], p: number): number;
+
+export function wasm_wbgt_c(temp_c: number, rh_pct: number, wind_ms: number, uv_index: number): number;
+
+export function wasm_weighted_huber(vals: Float64Array | number[], weights: Float64Array | number[], delta: number): number;
+
+export function wasm_wet_bulb_c(temp_c: number, rh_pct: number): number;
+
+export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+    readonly memory: WebAssembly.Memory;
+    readonly wasm_cqr_interval_p10: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly wasm_cqr_interval_p90: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly wasm_dew_point_c: (a: number, b: number) => number;
+    readonly wasm_empirical_crps: (a: number, b: number, c: number) => number;
+    readonly wasm_feels_like_c: (a: number, b: number, c: number) => number;
+    readonly wasm_lead_time_factor: (a: number, b: number, c: number) => number;
+    readonly wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
+    readonly wasm_median: (a: number, b: number) => number;
+    readonly wasm_quantile: (a: number, b: number, c: number) => number;
+    readonly wasm_wbgt_c: (a: number, b: number, c: number, d: number) => number;
+    readonly wasm_weighted_huber: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly wasm_wet_bulb_c: (a: number, b: number) => number;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_start: () => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or
+ * a precompiled `WebAssembly.Module`.
+ *
+ * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
+ *
+ * @returns {InitOutput}
+ */
+export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
+ * for everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
+ *
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;

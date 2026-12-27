@@ -1,21 +1,34 @@
 {
-  "name": "AetherCast — Weather Visualizer v3.0",
+  "name": "AetherCast — Weather Visualizer v4.0",
   "short_name": "AetherCast",
-  "description": "Multi-source meteorological data fusion, causal backtesting & interactive radar platform",
-  "start_url": "/",
+  "description": "Open-source multi-source meteorological data fusion, Rust/WASM engine, ERA5 backtesting & interactive radar",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#060b16",
   "theme_color": "#060b16",
   "orientation": "any",
+  "shortcuts": [
+    {
+      "name": "Radar & Wind Map",
+      "short_name": "Radar",
+      "url": "./#radar"
+    },
+    {
+      "name": "Trip & Route Weather",
+      "short_name": "Route",
+      "url": "./#planner"
+    }
+  ],
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "./icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icon-512.png",
+      "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

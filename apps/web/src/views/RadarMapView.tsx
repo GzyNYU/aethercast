@@ -1,14 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
-import { Crosshair, Loader2, Pause, Play, Plus, Radar, Wind, X } from 'lucide-react';
+import { Crosshair, Loader2, Pause, Play, Plus, Radar, X } from 'lucide-react';
+import { type BasemapMode, MapControlsBar } from '../components/MapControlsBar';
 import { WeatherIcon } from '../components/WeatherIcon';
 import { isTouchDevice } from '../lib/platform';
 import { transport } from '../lib/transport';
 import type { FusedWeatherReport, RadarFrames, SpatialWeatherGrid } from '../lib/types';
 import { cityDisplayName, formatLocalTime, formatTemp, formatWind, formatWindDir } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
-
-type BasemapMode = 'dark' | 'satellite' | 'light' | 'street';
 
 function buildBasemapStyle(mode: BasemapMode): maplibregl.StyleSpecification {
   if (mode === 'satellite') {
@@ -102,6 +101,7 @@ export const RadarMapView: React.FC = () => {
   const [playing, setPlaying] = useState(false);
   const [opacity, setOpacity] = useState(0.68);
   const [showRadar, setShowRadar] = useState(true);
+  const [showSatelliteIr, setShowSatelliteIr] = useState(false);
   const [showWindParticles, setShowWindParticles] = useState(true);
   const [showIsobars, setShowIsobars] = useState(false);
   const [showThermal, setShowThermal] = useState(false);
@@ -240,6 +240,30 @@ export const RadarMapView: React.FC = () => {
     const applyLayer = () => {
       if (map.getLayer('rainviewer-layer')) map.removeLayer('rainviewer-layer');
       if (map.getSource('rainviewer')) map.removeSource('rainviewer');
+      if (map.getLayer('rainviewer-sat-layer')) map.removeLayer('rainviewer-sat-layer');
+      if (map.getSource('rainviewer-sat')) map.removeSource('rainviewer-sat');
+      const beforeId = map.getLayer('labels-layer') ? 'labels-layer' : undefined;
+
+      if (showSatelliteIr && radar?.satellite?.length) {
+        const satFrame = radar.satellite[radar.satellite.length - 1];
+        map.addSource('rainviewer-sat', {
+          type: 'raster',
+          tiles: [satFrame.tile_url_template],
+          tileSize: 256,
+          minzoom: 0,
+          maxzoom: 7,
+        });
+        map.addLayer(
+          {
+            id: 'rainviewer-sat-layer',
+            type: 'raster',
+            source: 'rainviewer-sat',
+            paint: { 'raster-opacity': Math.min(0.6, opacity), 'raster-resampling': 'linear' },
+          },
+          beforeId
+        );
+      }
+
       if (!showRadar || timelineMode !== 'radar' || !allFrames.length) return;
       const frame = allFrames[Math.min(frameIdx, allFrames.length - 1)];
       if (!frame) return;
@@ -253,8 +277,6 @@ export const RadarMapView: React.FC = () => {
         // to smoothly overzoom z=7 radar at city zoom levels (z=8..18) instead of requesting invalid tiles!
         maxzoom: 7,
       });
-      // Place radar beneath the crisp reference labels if present so city/country names remain sharp!
-      const beforeId = map.getLayer('labels-layer') ? 'labels-layer' : undefined;
       map.addLayer(
         {
           id: 'rainviewer-layer',
@@ -271,7 +293,7 @@ export const RadarMapView: React.FC = () => {
     } else {
       map.once('style.load', applyLayer);
     }
-  }, [frameIdx, allFrames.length, opacity, radar, styleEpoch, showRadar, timelineMode]);
+  }, [frameIdx, allFrames.length, opacity, radar, styleEpoch, showRadar, showSatelliteIr, timelineMode]);
 
   useEffect(() => {
     const canvas = windCanvasRef.current;
@@ -553,85 +575,24 @@ export const RadarMapView: React.FC = () => {
             </button>
           </div>
 
-          {/* Basemap Style Switcher */}
-          <div className="inline-flex rounded-lg p-0.5 bg-slate-900/70 border border-slate-800 text-[11px]">
-            {(
-              [
-                ['dark', '暗色', 'Dark'],
-                ['satellite', '卫星', 'Satellite'],
-                ['light', '浅色', 'Light'],
-                ['street', '街道', 'Street'],
-              ] as [BasemapMode, string, string][]
-            ).map(([m, zh, en]) => (
-              <button
-                key={m}
-                onClick={() => setBasemapMode(m)}
-                className={`px-2 py-1 rounded-md font-medium cursor-pointer transition-colors ${
-                  basemapMode === m ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {lang === 'zh' ? zh : en}
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={() => setShowRadar((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
-              showRadar
-                ? 'bg-sky-500/20 text-sky-300 border-sky-400/45'
-                : 'glass-card text-slate-400'
-            }`}
-          >
-            <Radar className="w-3.5 h-3.5" />
-            {lang === 'zh' ? '降水雷达' : 'Radar'}
-          </button>
-
-          <button
-            onClick={() => setShowWindParticles((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
-              showWindParticles
-                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/45'
-                : 'glass-card text-slate-400'
-            }`}
-          >
-            <Wind className="w-3.5 h-3.5" />
-            {lang === 'zh' ? '风场流线' : 'Wind'}
-          </button>
-
-          <button
-            onClick={() => setShowIsobars((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
-              showIsobars
-                ? 'bg-indigo-500/20 text-indigo-300 border-indigo-400/45'
-                : 'glass-card text-slate-400'
-            }`}
-          >
-            {lang === 'zh' ? '等压线' : 'Isobars'}
-          </button>
-
-          <button
-            onClick={() => setShowThermal((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
-              showThermal
-                ? 'bg-amber-500/20 text-amber-300 border-amber-400/45'
-                : 'glass-card text-slate-400'
-            }`}
-          >
-            {lang === 'zh' ? '气温场' : 'Thermal'}
-          </button>
-
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto pb-0.5 w-full sm:w-auto">
-            {cities.slice(0, 6).map((c) => (
-              <button
-                key={c.id}
-                onClick={() => mapRef.current?.flyTo({ center: [c.lon, c.lat], zoom: 6.5, duration: 900 })}
-                className="shrink-0 px-2.5 py-1 rounded-lg text-xs glass-card hover:border-sky-400/50 transition-colors cursor-pointer"
-              >
-                {cityDisplayName(c, lang)}
-              </button>
-            ))}
-          </div>
+          <MapControlsBar
+            basemapMode={basemapMode}
+            setBasemapMode={setBasemapMode}
+            showRadar={showRadar}
+            setShowRadar={setShowRadar}
+            showSatelliteIr={showSatelliteIr}
+            setShowSatelliteIr={setShowSatelliteIr}
+            showWindParticles={showWindParticles}
+            setShowWindParticles={setShowWindParticles}
+            showIsobars={showIsobars}
+            setShowIsobars={setShowIsobars}
+            showThermal={showThermal}
+            setShowThermal={setShowThermal}
+            hasSatelliteFrames={Boolean(radar?.satellite?.length)}
+            cities={cities}
+            lang={lang}
+            onFlyToCity={(c) => mapRef.current?.flyTo({ center: [c.lon, c.lat], zoom: 6.5, duration: 900 })}
+          />
         </div>
       </div>
 

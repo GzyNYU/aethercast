@@ -1,0 +1,30 @@
+{
+  "name": "@gzynyu/aethercast-mcp",
+  "version": "4.0.0",
+  "description": "Zero-install launcher for the AetherCast MCP Server — 7-source weather fusion, 51-member ECMWF ENS, ERA5 backtesting & OSRM route weather.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "aethercast-mcp": "./bin/aethercast-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GzyNYU/aethercast.git"
+  },
+  "homepage": "https://gzynyu.github.io/aethercast/",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "weather",
+    "ecmwf",
+    "forecast",
+    "aethercast"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

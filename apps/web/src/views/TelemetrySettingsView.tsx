@@ -8,11 +8,13 @@ import {
   Download,
   KeyRound,
   RefreshCw,
+  Send,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { runtimeKind } from '../lib/platform';
 import { transport } from '../lib/transport';
+import { isWasmActive } from '../lib/wasmMath';
 import type { CustomAlertRule, ProviderTelemetry } from '../lib/types';
 import { cityDisplayName, MODEL_COLORS } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
@@ -30,7 +32,60 @@ export const TelemetrySettingsView: React.FC = () => {
   const [newRuleThreshold, setNewRuleThreshold] = useState('6');
   const [newRuleLabel, setNewRuleLabel] = useState('');
 
+  const [sentinelWebhook, setSentinelWebhook] = useState('');
+  const [sentinelNtfy, setSentinelNtfy] = useState('');
+  const [sentinelSending, setSentinelSending] = useState(false);
+
   const [toast, setToast] = useState<string | null>(null);
+
+  const handleTestSentinelPush = async () => {
+    const wh = sentinelWebhook.trim();
+    const ntfy = sentinelNtfy.trim();
+    if (!wh && !ntfy) {
+      notify(lang === 'zh' ? '请先填写 Webhook URL 或 ntfy Topic' : 'Enter a Webhook URL or ntfy topic first');
+      return;
+    }
+    if (runtimeKind() === 'web' && !import.meta.env.VITE_DEMO_MODE) {
+      setSentinelSending(true);
+      try {
+        const res = await fetch('/api/alerts/test-webhook', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            webhook_url: wh || undefined,
+            ntfy_topic: ntfy || undefined,
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        notify(lang === 'zh' ? '推送测试已送达！' : 'Sentinel test push delivered!');
+      } catch (e) {
+        notify(lang === 'zh' ? `推送失败: ${String(e)}` : `Push failed: ${String(e)}`);
+      } finally {
+        setSentinelSending(false);
+      }
+    } else {
+      const args = [
+        wh ? `--webhook "${wh}"` : '',
+        ntfy ? `--ntfy "${ntfy}"` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const cmd = `aethercast watch London ${args} --once`;
+      navigator.clipboard?.writeText(cmd).catch(() => {});
+      notify(
+        lang === 'zh'
+          ? '已复制 CLI 推送命令到剪贴板'
+          : 'Copied `aethercast watch` CLI command to clipboard'
+      );
+    }
+  };
+
+  const computeEngineLabel =
+    runtimeKind() !== 'web'
+      ? 'Native Rust'
+      : isWasmActive()
+      ? 'Rust / WASM'
+      : 'JS Fallback';
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -123,7 +178,7 @@ export const TelemetrySettingsView: React.FC = () => {
 
   const handleTestNotif = async () => {
     await transport.sendNativeNotification(
-      'AetherCast Weather Visualizer v3.0',
+      'AetherCast Weather Visualizer v4.0',
       lang === 'zh' ? '系统原生极端天气与自定义规则通知通道测试正常！' : 'Native weather alert notification channel is working!'
     );
     notify(lang === 'zh' ? '已发送系统原生通知测试' : 'Sent test native notification');
@@ -131,7 +186,7 @@ export const TelemetrySettingsView: React.FC = () => {
 
   const handleExportBackup = async () => {
     const payload = {
-      version: '3.0.0',
+      version: '4.0.0',
       exported_at: new Date().toISOString(),
       cities,
       alert_rules: rules,
@@ -232,6 +287,51 @@ export const TelemetrySettingsView: React.FC = () => {
           <Check className="w-4 h-4" /> {toast}
         </div>
       )}
+
+      {/* Active Weather Sentinel (Webhook / Discord / Telegram / ntfy) & Compute Engine Badge */}
+      <div className="glass-panel rounded-2xl p-5 space-y-3 border border-cyan-500/25">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Send className="w-4 h-4 text-cyan-400" />
+            <h3 className="font-semibold text-sm">
+              {lang === 'zh' ? '主动气象哨兵 (Webhook / Discord / Telegram / ntfy)' : 'Active Weather Sentinel (Webhook / Discord / Telegram / ntfy)'}
+            </h3>
+          </div>
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-400/35">
+            {lang === 'zh' ? '计算内核: ' : 'Engine: '}
+            {computeEngineLabel}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+          <input
+            value={sentinelWebhook}
+            onChange={(e) => setSentinelWebhook(e.target.value)}
+            placeholder={lang === 'zh' ? 'Webhook URL (Discord/Telegram/通用)' : 'Webhook URL (Discord / Telegram / JSON)'}
+            className={`px-3 py-2 rounded-xl border outline-none ${
+              isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-950/70 border-slate-700 text-slate-100'
+            }`}
+          />
+          <input
+            value={sentinelNtfy}
+            onChange={(e) => setSentinelNtfy(e.target.value)}
+            placeholder={lang === 'zh' ? 'ntfy.sh 主题名 (如 my-weather-alerts)' : 'ntfy.sh topic (e.g. my-weather-alerts)'}
+            className={`px-3 py-2 rounded-xl border outline-none ${
+              isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-950/70 border-slate-700 text-slate-100'
+            }`}
+          />
+          <button
+            onClick={handleTestSentinelPush}
+            disabled={sentinelSending}
+            className="px-3 py-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500/30 font-medium cursor-pointer disabled:opacity-50"
+          >
+            {runtimeKind() === 'web' && !import.meta.env.VITE_DEMO_MODE
+              ? sentinelSending
+                ? lang === 'zh' ? '发送中...' : 'Sending...'
+                : lang === 'zh' ? '发送测试推送' : 'Test Push'
+              : lang === 'zh' ? '复制 Watch CLI 命令' : 'Copy Watch CLI'}
+          </button>
+        </div>
+      </div>
 
       {/* Custom Weather Alert Rules Manager */}
       <div className="glass-panel rounded-2xl p-5 space-y-4 border border-violet-500/25">

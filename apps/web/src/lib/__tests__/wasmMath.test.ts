@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import manifest from '../../../public/manifest.json';
+import {
+  cqrInterval,
+  dewPointC,
+  empiricalCrps,
+  feelsLikeC,
+  leadTimeWeightFactor,
+  madZScores,
+  median,
+  quantile,
+  wbgtC,
+  weightedHuber,
+} from '../wasmMath';
+
+describe('wasmMath shared meteorological primitives', () => {
+  it('computes lead-time aware AI vs physics weight tilt accurately', () => {
+    const iconD1 = leadTimeWeightFactor('open_meteo_icon', 12);
+    const aifsD1 = leadTimeWeightFactor('open_meteo_aifs', 12);
+    expect(iconD1).toBeGreaterThan(aifsD1);
+
+    const iconD5 = leadTimeWeightFactor('open_meteo_icon', 120);
+    const aifsD5 = leadTimeWeightFactor('open_meteo_aifs', 120);
+    expect(aifsD5).toBeGreaterThan(1.3);
+    expect(aifsD5).toBeGreaterThan(iconD5);
+  });
+
+  it('produces strictly wider monotonic CQR intervals', () => {
+    const [lo, hi] = cqrInterval(15.0, 14.4, 15.7, 1.25, 0.3);
+    expect(lo).toBeLessThan(14.4);
+    expect(hi).toBeGreaterThan(15.7);
+    expect(hi - lo).toBeGreaterThan(2.0);
+  });
+
+  it('handles thermodynamic invariants and empirical CRPS', () => {
+    expect(dewPointC(22, 55)).toBeLessThan(22);
+    expect(wbgtC(30, 70, 2, 7)).toBeGreaterThan(20);
+    expect(wbgtC(30, 70, 2, 7)).toBeLessThan(40);
+    expect(empiricalCrps([10, 12, 14], 12)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('computes wind chill accurately at low temperature and high wind', () => {
+    expect(feelsLikeC(-5, 50, 8)).toBeLessThan(-5);
+  });
+
+  it('computes median and quantiles monotonically', () => {
+    const data = [14, 10, 12, 18, 16];
+    expect(median(data)).toBe(14);
+    expect(quantile(data, 0.1)).toBeLessThanOrEqual(quantile(data, 0.5));
+    expect(quantile(data, 0.5)).toBeLessThanOrEqual(quantile(data, 0.9));
+  });
+
+  it('suppresses extreme outlier via MAD z-scores and Huber estimate', () => {
+    const vals = [10.0, 10.2, 10.1, 9.9, 28.0];
+    const zs = madZScores(vals);
+    expect(Math.abs(zs[4])).toBeGreaterThan(3.5);
+    const est = weightedHuber(vals, [1, 1, 1, 1, 0.1], 1.5);
+    expect(est).toBeCloseTo(10.05, 1);
+  });
+
+  it('uses relative subpath-safe PWA manifest URLs for GitHub Pages /demo/', () => {
+    expect(manifest.start_url.startsWith('./')).toBe(true);
+    expect(manifest.scope.startsWith('./')).toBe(true);
+    for (const icon of manifest.icons) {
+      expect(icon.src.startsWith('./')).toBe(true);
+    }
+  });
+});

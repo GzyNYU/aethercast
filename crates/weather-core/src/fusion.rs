@@ -27,145 +27,10 @@ fn valid_precip(v: f64) -> bool {
     v.is_finite() && (0.0..=300.0).contains(&v)
 }
 
-pub fn median(vals: &[f64]) -> f64 {
-    if vals.is_empty() {
-        return 0.0;
-    }
-    let mut s = vals.to_vec();
-    s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let n = s.len();
-    if n % 2 == 1 {
-        s[n / 2]
-    } else {
-        0.5 * (s[n / 2 - 1] + s[n / 2])
-    }
-}
-
-pub fn quantile(vals: &[f64], p: f64) -> f64 {
-    if vals.is_empty() {
-        return 0.0;
-    }
-    let mut s = vals.to_vec();
-    s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    if s.len() == 1 {
-        return s[0];
-    }
-    let idx = p.clamp(0.0, 1.0) * (s.len() - 1) as f64;
-    let lo = idx.floor() as usize;
-    let hi = idx.ceil() as usize;
-    let frac = idx - lo as f64;
-    s[lo] * (1.0 - frac) + s[hi] * frac
-}
-
-pub fn mad_z_scores(vals: &[f64], mad_floor: f64) -> Vec<f64> {
-    if vals.len() < 3 {
-        return vec![0.0; vals.len()];
-    }
-    let med = median(vals);
-    let abs_devs: Vec<f64> = vals.iter().map(|v| (v - med).abs()).collect();
-    let mad = median(&abs_devs).max(mad_floor);
-    vals.iter().map(|v| 0.6745 * (v - med) / mad).collect()
-}
-
-pub fn weighted_huber(vals: &[f64], weights: &[f64], delta: f64) -> (f64, Vec<f64>) {
-    let n = vals.len().min(weights.len());
-    if n == 0 {
-        return (0.0, vec![]);
-    }
-    if n == 1 {
-        return (vals[0], vec![1.0]);
-    }
-    let mut mu = median(&vals[..n]);
-    let mut eff_w = vec![1.0; n];
-
-    for _ in 0..12 {
-        let mut num = 0.0;
-        let mut den = 0.0;
-        for i in 0..n {
-            let r = (vals[i] - mu).abs();
-            let psi_ratio = if r <= delta || r < 1e-9 { 1.0 } else { delta / r };
-            let wi = weights[i].max(1e-4) * psi_ratio;
-            eff_w[i] = wi;
-            num += wi * vals[i];
-            den += wi;
-        }
-        if den <= 1e-12 {
-            break;
-        }
-        let next_mu = num / den;
-        if (next_mu - mu).abs() < 1e-6 {
-            mu = next_mu;
-            break;
-        }
-        mu = next_mu;
-    }
-
-    let sum_w: f64 = eff_w.iter().sum::<f64>().max(1e-9);
-    for w in &mut eff_w {
-        *w /= sum_w;
-    }
-    (mu, eff_w)
-}
-
-/// Empirical Continuous Ranked Probability Score (CRPS) for an ensemble `members` against observation `y`.
-/// Lower is better (generalizes MAE to probabilistic distributions).
-pub fn empirical_crps(members: &[f64], y: f64) -> f64 {
-    let m = members.len();
-    if m == 0 {
-        return 0.0;
-    }
-    let term1 = members.iter().map(|&x| (x - y).abs()).sum::<f64>() / (m as f64);
-    if m == 1 {
-        return term1;
-    }
-    let mut pair_sum = 0.0;
-    for i in 0..m {
-        for j in 0..m {
-            pair_sum += (members[i] - members[j]).abs();
-        }
-    }
-    let term2 = pair_sum / (2.0 * (m as f64) * (m as f64));
-    (term1 - term2).max(0.0)
-}
-
-pub fn fuse_wind_vectors(samples: &[(f64, f64, f64)]) -> (f64, f64, f64) {
-    if samples.is_empty() {
-        return (0.0, 0.0, 1.0);
-    }
-    let mut us = Vec::with_capacity(samples.len());
-    let mut vs = Vec::with_capacity(samples.len());
-    let mut ws = Vec::with_capacity(samples.len());
-    let mut unit_sin = 0.0;
-    let mut unit_cos = 0.0;
-    let mut sum_w = 0.0;
-
-    for &(spd, dir, w) in samples {
-        let rad = dir.to_radians();
-        let u = -spd * rad.sin();
-        let v = -spd * rad.cos();
-        us.push(u);
-        vs.push(v);
-        ws.push(w);
-        unit_sin += w * rad.sin();
-        unit_cos += w * rad.cos();
-        sum_w += w;
-    }
-
-    let (u_fused, _) = weighted_huber(&us, &ws, 2.5);
-    let (v_fused, _) = weighted_huber(&vs, &ws, 2.5);
-    let speed = (u_fused * u_fused + v_fused * v_fused).sqrt();
-    let dir_deg = if speed < 0.05 {
-        samples[0].1.rem_euclid(360.0)
-    } else {
-        (-u_fused).atan2(-v_fused).to_degrees().rem_euclid(360.0)
-    };
-    let r_consensus = if sum_w > 1e-9 {
-        ((unit_sin * unit_sin + unit_cos * unit_cos).sqrt() / sum_w).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    (speed, dir_deg, r_consensus)
-}
+pub use weather_math::{
+    cqr_interval, empirical_crps, fuse_wind_vectors, lead_time_weight_factor, mad_z_scores, median,
+    quantile, weighted_huber,
+};
 
 /// Align an irregular/3h/6h provider series onto a target hourly UTC grid using
 /// PCHIP interpolation for continuous scalars AND (u, v) wind vectors (eliminating angle jumps!).
@@ -382,10 +247,12 @@ pub fn fuse_forecasts(
             let prior = priors.get(&pf.provider_id);
             let raw_base_w = prior.map(|p| p.weight).unwrap_or(1.0).clamp(0.1, 3.0);
             let coll_disc = collinearity_discount(&pf.provider_id, &active_ids, city.lat, city.lon);
-            let base_w = raw_base_w * coll_disc;
-            // 24h Fourier diurnal bias (with 0.80 conservative damping to avoid over-correction)
+            let lead_hours = ((ts - now_hour) as f64 / 3600.0).max(0.0);
+            let lt_factor = lead_time_weight_factor(&pf.provider_id, lead_hours);
+            let base_w = raw_base_w * coll_disc * lt_factor;
+            // 24h Fourier diurnal bias (with 0.85 damping)
             let diurnal_bias = prior
-                .map(|p| p.bias_at_hour(local_hour) * 0.80)
+                .map(|p| p.bias_at_hour(local_hour) * 0.85)
                 .unwrap_or(0.0);
 
             let raw_t = pt.temp_c.filter(|&v| valid_temp(v));
@@ -465,6 +332,7 @@ pub fn fuse_forecasts(
                 bias_adjusted_temp_c: bias_t,
                 diurnal_bias_applied_c: round2(diurnal_bias),
                 collinearity_discount: coll_disc,
+                lead_time_factor: round2(lt_factor),
                 weight: round2(raw_base_w),
                 effective_weight: 0.0,
                 mad_z_score: None,
@@ -517,9 +385,10 @@ pub fn fuse_forecasts(
         let raw_p75 = quantile(&temp_vals, 0.75);
         let raw_p90 = quantile(&temp_vals, 0.90);
 
-        // Apply learned conformal interval scale around temp_c so P10-P90 achieves calibrated ~80% coverage
-        let temp_p10 = temp_c - (temp_c - raw_p10).max(0.25) * city_conformal_scale;
-        let temp_p90 = temp_c + (raw_p90 - temp_c).max(0.25) * city_conformal_scale;
+        // Apply hybrid CQR interval scaling + adaptive floor pad around temp_c for calibrated ~80% coverage
+        let adaptive_cqr_pad = (city_conformal_scale - 1.0).max(0.0) * 0.45;
+        let (temp_p10, temp_p90) =
+            cqr_interval(temp_c, raw_p10, raw_p90, city_conformal_scale, adaptive_cqr_pad);
         let temp_p25 = raw_p25;
         let temp_p75 = raw_p75;
 

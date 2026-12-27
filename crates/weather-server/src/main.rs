@@ -23,6 +23,7 @@ use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use weather_core::notify::{dispatch_notification, evaluate_sentinel_alerts, SentinelConfig};
 use weather_core::types::{
     City, CustomAlertRule, ProviderConfigUpdate, RouteWeatherRequest, TripPlanRequest,
 };
@@ -190,6 +191,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/cache/clear", post(clear_cache))
         .route("/alerts/rules", post(upsert_alert_rule))
         .route("/alerts/rules/{id}", delete(delete_alert_rule))
+        .route("/alerts/test-webhook", post(test_webhook))
         .layer(middleware::from_fn(admin_auth_middleware));
 
     let api = read_routes.merge(protected_routes);
@@ -200,7 +202,7 @@ async fn main() -> anyhow::Result<()> {
 
     let mut app = Router::new()
         .nest("/api", api)
-        .with_state(engine)
+        .with_state(engine.clone())
         .layer(cors)
         .layer(CompressionLayer::new());
 
@@ -219,8 +221,53 @@ async fn main() -> anyhow::Result<()> {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(8787);
+    let engine_bg = engine.clone();
+    let bg_webhook = std::env::var("AETHERCAST_WEBHOOK_URL").ok().filter(|s| !s.trim().is_empty());
+    let bg_ntfy = std::env::var("AETHERCAST_NTFY_TOPIC").ok().filter(|s| !s.trim().is_empty());
+    if bg_webhook.is_some() || bg_ntfy.is_some() {
+        let interval_min: u64 = std::env::var("AETHERCAST_WATCH_INTERVAL_MIN")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(30)
+            .max(5);
+        let cfg = SentinelConfig {
+            webhook_url: bg_webhook,
+            ntfy_topic: bg_ntfy,
+            rain_prob_threshold: std::env::var("AETHERCAST_RAIN_PROB_THRESHOLD")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(60.0),
+            divergence_threshold_c: std::env::var("AETHERCAST_DIVERGENCE_THRESHOLD_C")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(4.0),
+            temp_below_c: std::env::var("AETHERCAST_TEMP_BELOW_C").ok().and_then(|s| s.parse().ok()),
+            temp_above_c: std::env::var("AETHERCAST_TEMP_ABOVE_C").ok().and_then(|s| s.parse().ok()),
+        };
+        tracing::info!("Active Weather Sentinel enabled (every {} min)", interval_min);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(interval_min * 60)).await;
+                if let Ok(cities) = engine_bg.list_cities() {
+                    for city in cities.into_iter().take(6) {
+                        if let Ok(rep) = engine_bg.fetch_fused_weather(&city, 2, false, None::<fn(_)>).await {
+                            let alerts = evaluate_sentinel_alerts(&rep, &cfg);
+                            if !alerts.is_empty() {
+                                let title = format!("AetherCast Sentinel · {}", rep.city.name);
+                                let body = alerts.join("\n");
+                                if let Err(e) = dispatch_notification(&engine_bg.client, &cfg, &title, &body).await {
+                                    tracing::warn!("Sentinel dispatch failed for {}: {}", rep.city.name, e);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     let addr = SocketAddr::from((bind_ip, port));
-    tracing::info!("AetherCast Weather Server v3.0 listening on http://{}", addr);
+    tracing::info!("AetherCast Weather Server v4.0 listening on http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -228,7 +275,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn health() -> impl IntoResponse {
-    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "3.0.0" }))
+    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "4.0.0" }))
 }
 
 async fn list_cities(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {
@@ -414,4 +461,27 @@ async fn delete_alert_rule(
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     Ok(Json(e.delete_alert_rule(&id)?))
+}
+
+#[derive(Deserialize)]
+struct TestWebhookBody {
+    webhook_url: Option<String>,
+    ntfy_topic: Option<String>,
+    message: Option<String>,
+}
+
+async fn test_webhook(
+    State(e): State<AppState>,
+    Json(body): Json<TestWebhookBody>,
+) -> Result<impl IntoResponse, ApiError> {
+    let cfg = SentinelConfig {
+        webhook_url: body.webhook_url,
+        ntfy_topic: body.ntfy_topic,
+        ..Default::default()
+    };
+    let msg = body
+        .message
+        .unwrap_or_else(|| "AetherCast v4.0 test alert — Sentinel webhook is connected.".to_string());
+    let delivered = dispatch_notification(&e.client, &cfg, "AetherCast Test Alert", &msg).await?;
+    Ok(Json(json!({ "ok": true, "delivered": delivered })))
 }

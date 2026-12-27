@@ -94,9 +94,11 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA-256 checksums
+      - name: Flatten installers & generate SHA-256 checksums
         run: |
-          cd release-assets
+          mkdir -p release-flat
+          find release-assets -type f -exec mv -t release-flat {} +
+          cd release-flat
           ls -lh
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -105,4 +107,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: release-assets/*
+          files: release-flat/*

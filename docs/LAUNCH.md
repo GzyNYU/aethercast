@@ -1,6 +1,6 @@
-# AetherCast v4.0.0 — Community Launch Kit
+# AetherCast v4.2.0 — Community Launch Kit
 
-Ready-to-publish drafts referencing verified **v4.0.0** benchmark results from [`docs/BENCHMARKS.md`](BENCHMARKS.md).
+Ready-to-publish drafts referencing verified **v4.2.0** benchmark and live METAR assimilation results from [`docs/BENCHMARKS.md`](BENCHMARKS.md).
 
 ---
 
@@ -12,53 +12,92 @@ Ready-to-publish drafts referencing verified **v4.0.0** benchmark results from [
 **Body:**
 > I built AetherCast (MIT, Rust + WASM + Tauri v2 + React 19) to stop guessing which weather app is lying when forecasts disagree.
 >
-> It pulls 7 zero-key sources concurrently (ECMWF IFS, ECMWF AIFS AI, NOAA GFS, DWD ICON, JMA GSM, CMC GEM, MET Norway) plus the 51-member ECMWF IFS ensemble, runs MAD outlier gating + weighted Huber fusion + causal 24h Fourier diurnal bias correction + lead-time AI/physics weight tilting + hybrid CQR uncertainty calibration.
+> It batches global zero-key models (ECMWF IFS, ECMWF AIFS AI, NOAA GFS, DWD ICON, JMA GSM, CMC GEM, MET Norway), auto-enables high-res regional NWP (**NOAA HRRR 3 km**, **Météo-France AROME 2 km**, **UK Met Office**) by bounding box, fetches the **51-member ECMWF IFS ensemble**, and applies:
+> - MAD outlier gating + weighted Huber fusion + collinearity discounting
+> - Causal 24h Fourier diurnal bias correction + lead-time AI/physics weight tilting
+> - Hybrid CQR temperature intervals + PAV isotonic precipitation calibration
+> - **0–6h METAR nowcast bias assimilation** (distance/staleness gated, lapse-rate aligned, `τ = 3.5h` exponential decay)
 >
-> Automated 12-city 7-day ERA5 benchmark (re-run weekly in GitHub Actions):
-> - AetherCast v4.0 Fusion: **0.518°C MAE / 0.527 CRPS** (-37.6% vs static median, -16.2% vs best single model ECMWF IFS at 0.618°C)
-> - Beats static median in **12/12** climate zones (Denver +68.7%, Cairo +51.3%, New York +46.0%, Tokyo +43.4%)
-> - Interesting finding: `ECMWF AIFS (AI)` beats every physical NWP model on global Day 2–5 decay (Day 5: 1.366°C vs IFS 1.625°C), while physical models dominate Day 1 — so v4.0 tilts weights dynamically with lead time.
+> Automated 12-city 7-day ERA5 benchmark (weekly in GitHub Actions):
+> - AetherCast Fusion: **0.518°C MAE / 0.527 CRPS** (-37.6% vs static median `0.830°C`, -16.2% vs best single model ECMWF IFS `0.618°C`, **12/12** climate zones improved, P10–P90 coverage `76.4%–88.9%`)
+> - Live 11-airport METAR assimilation check: mean `|Δ vs METAR|` dropped **`1.61°C → 0.67°C` (-58%, 11/11 airports improved)**
+> - To avoid "ERA5 = ECMWF" self-grading bias, **v4.2** also runs a twice-daily out-of-sample airport METAR verification workflow (`verify-capture` / `verify-score`) scoring `+6h / +12h / +24h / +48h` forecasts against real physical thermometers.
 >
 > Zero install:
-> - Live PWA Web App (33 KB Rust/WASM engine running in browser): https://gzynyu.github.io/aethercast/demo/
+> - Live PWA Web App (42 KB Rust/WASM engine running in browser): https://gzynyu.github.io/aethercast/demo/
 > - Benchmarks & live METAR checks: https://github.com/GzyNYU/aethercast/blob/main/docs/BENCHMARKS.md
-> - Desktop (macOS/Windows/Linux), Docker (`ghcr.io/gzynyu/aethercast`), CLI (`aethercast watch`), and MCP Server v2 (`stdio` + HTTP)
+> - Desktop (macOS/Windows/Linux), signed Android APK, multi-arch Docker (`ghcr.io/gzynyu/aethercast`), CLI (`aethercast watch`), and interactive **SEP-1865 MCP App** (`npx -y @gzynyu/aethercast-mcp`, SHA-256 verified)
 >
-> Happy to hear feedback on the fusion math, CQR calibration, or self-hosted alerting!
+> Would love feedback on the assimilation math, independent METAR scoring, or regional model selection!
 
 ---
 
-## 2. Reddit (`r/rust` / `r/selfhosted`)
+## 2. Reddit (`r/selfhosted`)
 
-**Title (`r/selfhosted`):**
-`AetherCast v4.0 – Self-hosted multi-source weather fusion (Docker multi-arch, ntfy/Discord alerts, MCP server, zero API keys)`
+**Title:**
+`AetherCast v4.2 – Self-hosted weather fusion (multi-arch Docker, ntfy/Discord alerts, METAR assimilation, interactive MCP App, zero API keys)`
 
-**Title (`r/rust`):**
-`AetherCast v4.0: Sharing one Rust meteorological math crate across Tauri desktop, Axum, CLI, MCP v2, and a 33KB browser WASM bundle`
-
-Key highlights to include:
-- One-line Docker run: `docker run -d -p 8787:8787 -e AETHERCAST_NTFY_TOPIC=my-alerts ghcr.io/gzynyu/aethercast:latest`
-- 0.518°C MAE across 12 global climate zones vs ERA5, 76–89% calibrated P10–P90 CQR coverage
-- Built-in `aethercast-mcp` (`stdio` + `--http`) with tools, resources, and prompts
-- MIT licensed, local-first, zero cloud account or telemetry
+Key highlights:
+- One-line multi-arch Docker (`amd64` + `arm64`, built natively in ~5.5 min):
+  `docker run -d -p 8787:8787 -e AETHERCAST_NTFY_TOPIC=my-alerts -v aethercast_data:/data ghcr.io/gzynyu/aethercast:latest`
+- 0.518°C MAE vs ERA5 across 12 global climate zones + 0–6h METAR nowcast assimilation cutting live airport error by **58%** (`1.61°C → 0.67°C`)
+- Auto-enabled regional high-res feeds (HRRR 3 km US, AROME 2 km EU, UKMO) with zero API keys
+- Active Weather Sentinel (`ntfy.sh` / Discord / Telegram / generic webhook)
+- MIT licensed, local-first, zero telemetry, zero cloud account
 
 ---
 
-## 3. X / Twitter Thread Draft
+## 3. Reddit (`r/rust`)
 
-1/ I open-sourced AetherCast v4.0 — a local-first weather fusion engine written in Rust + 33KB WASM.
-Across 12 climate zones (7-day ERA5 backtest), it cuts MAE by 37.6% vs static median and beats ECMWF IFS by 16.2% (0.518°C vs 0.618°C).
-Try it live (no install): https://gzynyu.github.io/aethercast/demo/
+**Title:**
+`AetherCast v4.2: Sharing one pure Rust meteorological math crate (Huber, CQR, PAV, METAR assimilation) across Desktop, Axum, CLI, MCP App, and a 42KB WASM bundle`
 
-2/ Coolest finding from our weekly automated benchmark:
-Day 1: high-res physical NWP wins (DWD ICON 0.993°C, IFS 1.085°C)
-Day 5: AI graph model `ECMWF AIFS` wins (1.366°C vs IFS 1.625°C, GFS 1.716°C)
-So v4.0 smoothly tilts weights toward AI with lead time.
+Key highlights:
+- `crates/weather-math` compiles identically to native Rust and `wasm32-unknown-unknown` (`weather-wasm`, 42 KB gzip ~18 KB)
+- Drives Tauri v2 desktop/mobile, Axum server, `aethercast` CLI (`forecast` / `backtest` / `route` / `watch` / `benchmark` / `verify-capture` / `verify-score`), and `aethercast-mcp` (`stdio` + `--http`)
+- Live interactive SEP-1865 MCP App embedded as a single self-contained HTML asset (`ui://aethercast/weather-card.html`)
+- `proptest` invariants, Clippy `-D warnings`, 4-platform releases + signed Android APK + weekly ERA5 & twice-daily METAR CI verification
 
-3/ Ships with:
-- macOS / Windows / Linux / Android CI / iOS WidgetKit blueprint
-- Live radar + IR satellite clouds + 2D wind/isobars + OSRM route weather
-- Multi-arch Docker + ntfy/Discord/Telegram sentinel alerts
-- MCP Server v2 (`stdio` + Streamable HTTP) for AI agents
+---
 
-MIT: https://github.com/GzyNYU/aethercast
+## 4. MCP / AI Agent Community (`r/LocalLLaMA` / Discord / Glama / Smithery)
+
+**Title:**
+`AetherCast MCP v4.2 – Zero-key weather fusion MCP server with interactive SEP-1865 UI cards (SVG spaghetti curves + 51-member ENS + route hazards)`
+
+Snippet:
+```json
+{
+  "mcpServers": {
+    "aethercast": {
+      "command": "npx",
+      "args": ["-y", "@gzynyu/aethercast-mcp"]
+    }
+  }
+}
+```
+Highlights:
+- Zero API keys required; SHA-256 verified binary download across macOS (`arm64` + `x64`), Linux `x64`, and Windows `x64`
+- Returns both structured JSON and an interactive `ui://aethercast/weather-card.html` widget (model spaghetti + P10–P90 CQR envelope + city switcher + OSRM route corridor risks)
+- Supports `stdio` and Streamable HTTP (`--http 127.0.0.1:8788`)
+
+---
+
+## 5. X / Twitter Thread Draft
+
+1/ I shipped AetherCast v4.2 — open-source (MIT) weather fusion powered by Rust + 42 KB WASM.
+- 0.518°C MAE across 12 climate zones (-37.6% vs median, -16.2% vs ECMWF IFS)
+- Live airport METAR nowcast assimilation cut error 1.61°C → 0.67°C (-58%, 11/11 airports)
+Try zero-install: https://gzynyu.github.io/aethercast/demo/
+
+2/ What's new in v4.2:
+• Auto-enabled high-res regional NWP (NOAA HRRR 3km, AROME 2km, UKMO) — still zero API keys
+• Twice-daily out-of-sample airport METAR verification (`verify-capture` / `verify-score`) so we aren't just grading against ERA5
+• SHA-256 verified `npx @gzynyu/aethercast-mcp` launcher with Intel Mac support
+
+3/ Runs everywhere:
+• macOS / Windows / Linux + signed Android APK (Obtainium ready)
+• WebGL 850/500 hPa wind streamlines + Sat IR clouds
+• Multi-arch Docker + `ntfy`/Discord sentinel alerts
+• Interactive SEP-1865 MCP App for AI agents
+GitHub: https://github.com/GzyNYU/aethercast

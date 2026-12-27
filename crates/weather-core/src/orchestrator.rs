@@ -1,5 +1,5 @@
 use crate::backtest::{reconcile_city_snapshots, run_historical_backtest};
-use crate::fusion::{evaluate_custom_rules, fuse_forecasts};
+use crate::fusion::{apply_metar_nowcast_assimilation, evaluate_custom_rules, fuse_forecasts};
 use crate::planner::build_trip_plan;
 use crate::providers::aux_feeds::{
     fetch_global_alerts, fetch_nearest_metar, fetch_rainviewer_frames,
@@ -7,7 +7,7 @@ use crate::providers::aux_feeds::{
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
     fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_open_meteo_batch,
-    fetch_spatial_field_grid, model_param_for_provider_id, search_cities,
+    fetch_spatial_field_grid, model_param_for_provider_id, regional_model_applies, search_cities,
 };
 use crate::providers::{build_default_providers, FetchContext, ProviderMeta, WeatherProvider};
 use crate::resilience::ResilienceHub;
@@ -246,6 +246,9 @@ impl WeatherEngine {
                 let cfg = configs.get(meta.id);
                 let enabled = cfg.map(|c| c.enabled).unwrap_or(meta.default_enabled);
                 if !enabled {
+                    return false;
+                }
+                if !regional_model_applies(meta.id, city.lat, city.lon) {
                     return false;
                 }
                 if meta.requires_key {
@@ -585,6 +588,7 @@ impl WeatherEngine {
                             divergence_alerts: partial_fusion.divergence_alerts,
                             provider_statuses: statuses.clone(),
                             metar_observation: None,
+                            nowcast_assimilation: None,
                             ensemble: None,
                         });
                     }
@@ -606,17 +610,20 @@ impl WeatherEngine {
             }
         }
 
-        let fusion = fuse_forecasts(&resolved_city, &collected, &priors, forecast_days);
-        let current = fusion
-            .hourly
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow!("Fusion produced empty timeline"))?;
+        let mut fusion = fuse_forecasts(&resolved_city, &collected, &priors, forecast_days);
+        if fusion.hourly.is_empty() {
+            return Err(anyhow!("Fusion produced empty timeline"));
+        }
 
         let (aqi_res, nws_alerts, metar_obs, ensemble) = aux_handle
             .await
             .unwrap_or((Err(anyhow!("aux join failed")), vec![], None, None));
         let aqi = aqi_res.ok();
+
+        let nowcast_assimilation = metar_obs.as_ref().and_then(|metar| {
+            apply_metar_nowcast_assimilation(&resolved_city, metar, &mut fusion.hourly, &mut fusion.daily)
+        });
+        let current = fusion.hourly[0].clone();
 
         let mut all_alerts = nws_alerts;
         for pf in &collected {
@@ -643,6 +650,7 @@ impl WeatherEngine {
             divergence_alerts: fusion.divergence_alerts,
             provider_statuses: statuses,
             metar_observation: metar_obs,
+            nowcast_assimilation,
             ensemble,
         };
 

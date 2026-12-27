@@ -1,0 +1,45 @@
+name: Independent METAR Verification
+
+on:
+  schedule:
+    - cron: "15 0,12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-metar:
+    name: Capture & Score Out-of-Sample Airport METAR Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Capture live 12-city forecasts
+        env:
+          AETHERCAST_DISABLE_KEYRING: "1"
+        run: cargo run --release -p weather-cli -- verify-capture --out docs/verification/forecasts_pending.jsonl
+      - name: Score matured forecasts against historical METAR
+        env:
+          AETHERCAST_DISABLE_KEYRING: "1"
+        run: >
+          cargo run --release -p weather-cli -- verify-score
+          --pending docs/verification/forecasts_pending.jsonl
+          --scores docs/verification/metar_scores.json
+          --benchmark-md docs/BENCHMARKS.md
+      - name: Commit verification updates
+        run: |
+          git add docs/verification/ docs/BENCHMARKS.md
+          if git diff --cached --quiet; then
+            echo "No verification updates."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(verify): update out-of-sample airport METAR verification"
+          git push origin main

@@ -2,9 +2,9 @@
 
 <img src="docs/assets/icon.png" alt="AetherCast Logo" width="96" />
 
-# AetherCast · v4.1
+# AetherCast · v4.2
 
-**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, lead-time AI/physics weighting, hybrid CQR & PAV calibration, 850/500 hPa WebGL wind, signed Android APK, CLI & interactive MCP App.**
+**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, 0–6h METAR nowcast assimilation, auto-enabled regional HRRR/AROME/UKMO, independent airport verification, 850/500 hPa WebGL wind, signed Android APK, CLI & interactive MCP App.**
 
 ![CI](https://github.com/GzyNYU/aethercast/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/GzyNYU/aethercast?color=10b981)
@@ -45,7 +45,14 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 
 ---
 
-## What's New in v4.1
+## What's New in v4.2
+
+- **0–6h METAR Nowcast Bias Assimilation** — Shared pure-math residual nudging (`weather-math` + 42 KB `weather-wasm`) with Haversine distance & staleness gating (`<= 45 km`, `<= 95 min`), lapse-rate elevation alignment, `±6°C` outlier clamp, exponential decay (`τ = 3.5h`, zero by `h = 8`), and strict quantile ordering. Transparently surfaced in `MetarTruthCard` with pre-assimilation comparison.
+- **Independent Out-of-Sample Airport METAR Verification** — New `aethercast verify-capture` / `verify-score` commands and twice-daily [`.github/workflows/verify-metar.yml`](.github/workflows/verify-metar.yml) scoring `+6h / +12h / +24h / +48h` forecasts against **real airport thermometers** (zero ERA5 dependency) directly inside [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+- **Auto-Enabled High-Res Regional NWP (Zero-Key)** — Automatically folds **NOAA HRRR (3 km, CONUS)**, **Météo-France AROME HD (2 km, Western/Central Europe)**, and **UK Met Office (UK/North Sea)** into the Open-Meteo batch request with Day-1 boosted lead-time weights and GFS/HRRR collinearity discounting.
+- **Hardened `@gzynyu/aethercast-mcp` (`npx`) Launcher** — Added Intel Mac (`darwin/x64`) support and mandatory SHA-256 verification against GitHub Release `SHA256SUMS.txt` before extracting binaries.
+
+## Highlights from v4.1
 
 - **Interactive MCP App (SEP-1865)** — `aethercast-mcp` now serves `ui://aethercast/weather-card.html` (`text/html;profile=mcp-app`) rendering inline SVG spaghetti curves, route corridor risk cards, and backtest leaderboards inside MCP clients.
 - **Upper-Air `850 hPa` / `500 hPa` & WebGL GPU Wind Shader** — Switch atmospheric levels on the radar map with geopotential height contours and velocity-colored WebGL wind streamlines.
@@ -76,9 +83,14 @@ brew install --cask gzynyu/tap/aethercast
 brew install gzynyu/tap/aethercast
 ```
 
-### Windows x86_64 & Linux x86_64
-Download `.exe` / `.msi` / `.AppImage` / `.deb` / `.apk` from [GitHub Releases](https://github.com/GzyNYU/aethercast/releases/latest).
-Winget manifests live in [`packaging/winget/`](packaging/winget/).
+### Windows x86_64, Linux x86_64 & Android
+Download `.exe` / `.msi` / `.AppImage` / `.deb` / signed `.apk` from [GitHub Releases](https://github.com/GzyNYU/aethercast/releases/latest).
+Winget manifests live in [`packaging/winget/`](packaging/winget/) (`winget install GzyNYU.AetherCast` once PR merges).
+
+**Android (Obtainium auto-updates):** Add `https://github.com/GzyNYU/aethercast` as a source app in [Obtainium](https://github.com/ImranR98/Obtainium) — it automatically tracks the signed `AetherCast_v*_android_arm64.apk` release asset.
+
+### Rust (`crates.io` ready)
+`weather-math` and `weather-cli` carry full MIT/repository metadata for publishing and local builds (`cargo install --path crates/weather-cli`).
 
 ### Docker Self-Hosted (Multi-Arch `amd64` / `arm64`)
 ```bash

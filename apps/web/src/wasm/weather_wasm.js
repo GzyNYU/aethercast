@@ -123,6 +123,22 @@ export function wasm_median(vals) {
 }
 
 /**
+ * @param {number} obs_temp_c
+ * @param {number} fused_t0_c
+ * @param {number} obs_age_min
+ * @param {number} station_dist_km
+ * @param {number} station_elev_m
+ * @param {number} city_elev_m
+ * @param {number} lead_hours
+ * @param {number} tau_hours
+ * @returns {number}
+ */
+export function wasm_nowcast_nudge_delta(obs_temp_c, fused_t0_c, obs_age_min, station_dist_km, station_elev_m, city_elev_m, lead_hours, tau_hours) {
+    const ret = wasm.wasm_nowcast_nudge_delta(obs_temp_c, fused_t0_c, obs_age_min, station_dist_km, station_elev_m, city_elev_m, lead_hours, tau_hours);
+    return ret;
+}
+
+/**
  * @param {Float64Array | number[]} vals
  * @param {number} p
  * @returns {number}

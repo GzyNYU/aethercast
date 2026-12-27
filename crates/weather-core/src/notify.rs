@@ -244,6 +244,7 @@ mod tests {
             divergence_alerts: vec![],
             provider_statuses: vec![],
             metar_observation: None,
+            nowcast_assimilation: None,
             ensemble: None,
         }
     }

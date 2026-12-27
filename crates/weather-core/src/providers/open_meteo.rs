@@ -121,6 +121,67 @@ impl OpenMeteoModelProvider {
             model_param: "gem_seamless",
         }
     }
+
+    pub fn hrrr() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_hrrr",
+                display_name: "NOAA HRRR (3km)",
+                description_zh: "美国国家气象局 3km 高分辨率快速刷新区域模式（北美 0–18h 强对流/寒潮精度极高，免 Key 自动启用）",
+                description_en: "NOAA High-Resolution Rapid Refresh 3km regional model (auto-enabled across CONUS, zero-key)",
+                tier: "free_regional",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.25,
+                daily_quota_limit: 2000,
+            },
+            model_param: "gfs_hrrr",
+        }
+    }
+
+    pub fn arome() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_arome",
+                display_name: "Météo-France AROME (2km)",
+                description_zh: "法国气象局 1.3–2.5km 超高分辨率非静力区域模式（西欧与阿尔卑斯地区自动启用，免 Key）",
+                description_en: "Météo-France AROME HD 1.3–2.5km regional model (auto-enabled across Western/Central Europe, zero-key)",
+                tier: "free_regional",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.22,
+                daily_quota_limit: 2000,
+            },
+            model_param: "meteofrance_arome_france_hd",
+        }
+    }
+
+    pub fn ukmo() -> Self {
+        Self {
+            meta: ProviderMeta {
+                id: "open_meteo_ukmo",
+                display_name: "UK Met Office",
+                description_zh: "英国气象局高分辨率统一模式（英国、爱尔兰及北海周边自动启用，免 Key）",
+                description_en: "UK Met Office seamless high-resolution regional model (auto-enabled around UK/North Sea, zero-key)",
+                tier: "free_regional",
+                requires_key: false,
+                default_enabled: true,
+                default_weight: 1.15,
+                daily_quota_limit: 2000,
+            },
+            model_param: "ukmo_seamless",
+        }
+    }
+}
+
+/// Geographic activation gate for high-resolution regional NWP feeds (global models always return `true`).
+pub fn regional_model_applies(provider_id: &str, lat: f64, lon: f64) -> bool {
+    match provider_id {
+        "open_meteo_hrrr" => (22.0..=52.5).contains(&lat) && (-126.0..=-66.0).contains(&lon),
+        "open_meteo_arome" => (38.0..=55.0).contains(&lat) && (-8.5..=15.5).contains(&lon),
+        "open_meteo_ukmo" => (47.0..=61.0).contains(&lat) && (-11.0..=10.0).contains(&lon),
+        _ => true,
+    }
 }
 
 pub fn model_param_for_provider_id(provider_id: &str) -> Option<&'static str> {
@@ -131,6 +192,9 @@ pub fn model_param_for_provider_id(provider_id: &str) -> Option<&'static str> {
         "open_meteo_icon" => Some("icon_seamless"),
         "open_meteo_jma" => Some("jma_seamless"),
         "open_meteo_gem" => Some("gem_seamless"),
+        "open_meteo_hrrr" => Some("gfs_hrrr"),
+        "open_meteo_arome" => Some("meteofrance_arome_france_hd"),
+        "open_meteo_ukmo" => Some("ukmo_seamless"),
         _ => None,
     }
 }

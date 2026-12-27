@@ -476,6 +476,7 @@ mod tests {
             divergence_alerts: vec![],
             provider_statuses: vec![],
             metar_observation: None,
+            nowcast_assimilation: None,
             ensemble: None,
         };
         let target_date = report.daily.get(1).map(|d| d.date.clone()).unwrap_or_default();
@@ -695,5 +696,75 @@ mod tests {
         assert!(p.is_learned);
         assert!((p.conformal_scale - 1.28).abs() < 1e-6);
         assert!((p.cqr_pad_c - 0.62).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_metar_nowcast_assimilation_reduces_residual_and_decays() {
+        let city = sample_city(10.0);
+        let now_h = (chrono::Utc::now().timestamp() / 3600) * 3600;
+        let hourly_pts: Vec<HourlyDataPoint> = (0..12)
+            .map(|h| HourlyDataPoint {
+                timestamp: now_h + h * 3600,
+                temp_c: Some(5.0),
+                humidity_pct: Some(60.0),
+                pressure_hpa: Some(1013.0),
+                wind_speed_ms: Some(3.0),
+                wind_dir_deg: Some(180.0),
+                precip_mm: Some(0.0),
+                precip_prob_pct: Some(0.0),
+                uv_index: Some(1.0),
+                cloud_cover_pct: Some(20.0),
+                condition: Some(CanonicalCondition::new(WeatherCategory::Clear, 1, true)),
+            })
+            .collect();
+        let pf = ProviderForecast {
+            provider_id: "open_meteo_ecmwf".into(),
+            provider_name: "ECMWF IFS".into(),
+            tier: "free_nwp".into(),
+            fetched_at_utc: now_h,
+            latency_ms: 50,
+            grid_elevation_m: Some(city.elevation_m),
+            timezone: Some("UTC".into()),
+            hourly: hourly_pts,
+            alerts: vec![],
+            from_cache: false,
+            stale: false,
+            raw_sample: None,
+        };
+        let mut fusion = fuse_forecasts(&city, &[pf], &HashMap::new(), 1);
+        let orig_t0 = fusion.hourly[0].temp_c;
+        let orig_t9 = fusion.hourly[9].temp_c;
+        let metar = crate::types::MetarObservation {
+            icao_id: "TEST".into(),
+            station_name: Some("Test Airport".into()),
+            observed_at_utc: chrono::Utc::now().timestamp() - 600,
+            temp_c: Some(8.5),
+            dew_point_c: Some(2.0),
+            wind_speed_ms: Some(3.0),
+            wind_dir_deg: Some(180.0),
+            altimeter_hpa: Some(1013.0),
+            raw_ob: None,
+            lat: Some(city.lat + 0.03),
+            lon: Some(city.lon + 0.03),
+            elevation_m: Some(city.elevation_m),
+            distance_km: Some(4.0),
+        };
+        let meta = crate::fusion::apply_metar_nowcast_assimilation(
+            &city,
+            &metar,
+            &mut fusion.hourly,
+            &mut fusion.daily,
+        )
+        .expect("assimilation should apply for close, fresh METAR");
+        assert!(meta.applied);
+        assert!(meta.applied_t0_delta_c > 2.0);
+        assert!((fusion.hourly[0].temp_c - 8.5).abs() < (orig_t0 - 8.5).abs() - 2.0);
+        assert!((fusion.hourly[9].temp_c - orig_t9).abs() < 1e-9);
+        for pt in &fusion.hourly {
+            assert!(pt.temp_p10 <= pt.temp_p25 + 1e-6);
+            assert!(pt.temp_p25 <= pt.temp_c + 1e-6);
+            assert!(pt.temp_c <= pt.temp_p75 + 1e-6);
+            assert!(pt.temp_p75 <= pt.temp_p90 + 1e-6);
+        }
     }
 }

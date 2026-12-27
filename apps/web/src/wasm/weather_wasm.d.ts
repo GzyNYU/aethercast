@@ -19,6 +19,8 @@ export function wasm_mad_z_scores(vals: Float64Array | number[], mad_floor: numb
 
 export function wasm_median(vals: Float64Array | number[]): number;
 
+export function wasm_nowcast_nudge_delta(obs_temp_c: number, fused_t0_c: number, obs_age_min: number, station_dist_km: number, station_elev_m: number, city_elev_m: number, lead_hours: number, tau_hours: number): number;
+
 export function wasm_quantile(vals: Float64Array | number[], p: number): number;
 
 export function wasm_wbgt_c(temp_c: number, rh_pct: number, wind_ms: number, uv_index: number): number;
@@ -40,6 +42,7 @@ export interface InitOutput {
     readonly wasm_lead_time_factor: (a: number, b: number, c: number) => number;
     readonly wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
     readonly wasm_median: (a: number, b: number) => number;
+    readonly wasm_nowcast_nudge_delta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly wasm_quantile: (a: number, b: number, c: number) => number;
     readonly wasm_wbgt_c: (a: number, b: number, c: number, d: number) => number;
     readonly wasm_weighted_huber: (a: number, b: number, c: number, d: number, e: number) => number;

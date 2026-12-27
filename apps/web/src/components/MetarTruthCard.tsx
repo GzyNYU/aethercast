@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Plane } from 'lucide-react';
-import type { FusedHourlyPoint, MetarObservation, UnitSystem } from '../lib/types';
+import { ChevronDown, ChevronUp, Plane, Sparkles } from 'lucide-react';
+import type {
+  FusedHourlyPoint,
+  MetarObservation,
+  NowcastAssimilationMeta,
+  UnitSystem,
+} from '../lib/types';
 import { formatLocalTime, formatTemp, formatTempDelta } from '../lib/units';
 
 interface MetarTruthCardProps {
   metar: MetarObservation;
   current: FusedHourlyPoint;
+  assimilation?: NowcastAssimilationMeta | null;
   unit: UnitSystem;
   lang: 'zh' | 'en';
   tz: string;
@@ -14,6 +20,7 @@ interface MetarTruthCardProps {
 export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
   metar,
   current,
+  assimilation,
   unit,
   lang,
   tz,
@@ -22,14 +29,31 @@ export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
 
   if (metar.temp_c == null) return null;
   const obsTemp = metar.temp_c;
+  const isAssimilated = Boolean(assimilation?.applied);
 
   const modelRows = [
     {
       id: 'fused',
-      name: lang === 'zh' ? 'AetherCast 融合值' : 'AetherCast Fused',
+      name: isAssimilated
+        ? lang === 'zh'
+          ? 'AetherCast 同化融合'
+          : 'AetherCast Assimilated'
+        : lang === 'zh'
+        ? 'AetherCast 融合值'
+        : 'AetherCast Fused',
       temp: current.temp_c,
       isFused: true,
     },
+    ...(isAssimilated && assimilation
+      ? [
+          {
+            id: 'pre_assim',
+            name: lang === 'zh' ? '同化前融合值' : 'Pre-Assim Fused',
+            temp: assimilation.pre_assimilation_temp_c,
+            isFused: false,
+          },
+        ]
+      : []),
     ...current.contributions
       .filter((c) => c.raw_temp_c != null)
       .map((c) => ({
@@ -60,6 +84,18 @@ export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
           {lang === 'zh' ? 'vs 融合值' : 'vs Fused'}
         </span>
       </div>
+      {isAssimilated && assimilation && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-emerald-500/12 border border-emerald-400/25 text-[10px] text-emerald-300 tabular-nums">
+          <span className="flex items-center gap-1 font-medium">
+            <Sparkles className="w-3 h-3" />
+            {lang === 'zh' ? '实况同化修正' : 'Nowcast Assimilated'}{' '}
+            {formatTempDelta(assimilation.applied_t0_delta_c, unit, 1)}
+          </span>
+          <span className="text-emerald-200/75">
+            τ={assimilation.decay_tau_hours.toFixed(1)}h · {assimilation.distance_km.toFixed(0)}km
+          </span>
+        </div>
+      )}
       {modelRows.length > 1 && (
         <button
           type="button"

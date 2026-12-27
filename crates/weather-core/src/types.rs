@@ -208,6 +208,27 @@ pub struct MetarObservation {
     pub wind_dir_deg: Option<f64>,
     pub altimeter_hpa: Option<f64>,
     pub raw_ob: Option<String>,
+    #[serde(default)]
+    pub lat: Option<f64>,
+    #[serde(default)]
+    pub lon: Option<f64>,
+    #[serde(default)]
+    pub elevation_m: Option<f64>,
+    #[serde(default)]
+    pub distance_km: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NowcastAssimilationMeta {
+    pub applied: bool,
+    pub station_icao: String,
+    pub distance_km: f64,
+    pub obs_age_min: f64,
+    pub raw_delta_c: f64,
+    pub applied_t0_delta_c: f64,
+    pub confidence: f64,
+    pub decay_tau_hours: f64,
+    pub pre_assimilation_temp_c: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,6 +426,8 @@ pub struct FusedWeatherReport {
     pub divergence_alerts: Vec<DivergenceAlert>,
     pub provider_statuses: Vec<ProviderRunStatus>,
     pub metar_observation: Option<MetarObservation>,
+    #[serde(default)]
+    pub nowcast_assimilation: Option<NowcastAssimilationMeta>,
     #[serde(default)]
     pub ensemble: Option<EnsembleSnapshot>,
 }

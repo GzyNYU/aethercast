@@ -310,6 +310,7 @@ export const CockpitView: React.FC = () => {
               <MetarTruthCard
                 metar={report.metar_observation}
                 current={cur}
+                assimilation={report.nowcast_assimilation}
                 unit={unit}
                 lang={lang}
                 tz={tz}

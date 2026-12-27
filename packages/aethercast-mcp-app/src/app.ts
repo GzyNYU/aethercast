@@ -5,7 +5,7 @@ import {
 } from '@modelcontextprotocol/ext-apps';
 
 const root = document.getElementById('root')!;
-const app = new App({ name: 'AetherCast', version: '4.1.0' }, {});
+const app = new App({ name: 'AetherCast', version: '4.2.0' }, {});
 let canCallTools = false;
 
 function esc(v: unknown): string {

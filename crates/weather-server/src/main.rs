@@ -275,7 +275,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn health() -> impl IntoResponse {
-    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "4.1.0" }))
+    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": env!("CARGO_PKG_VERSION") }))
 }
 
 async fn list_cities(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {

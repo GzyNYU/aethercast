@@ -360,7 +360,9 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
                 "metar": rep.metar_observation.as_ref().map(|m| json!({
                     "icao_id": m.icao_id,
                     "temp_c": m.temp_c,
+                    "distance_km": m.distance_km,
                 })),
+                "nowcast_assimilation": rep.nowcast_assimilation,
                 "ensemble": rep.ensemble.as_ref().map(|e| json!({
                     "model": e.model,
                     "members": e.member_count,

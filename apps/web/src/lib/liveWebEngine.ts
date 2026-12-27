@@ -23,7 +23,17 @@ const OM_MODELS = [
   { id: 'open_meteo_icon', name: 'DWD ICON', param: 'icon_seamless', w: 1.15, tier: 'free_nwp' },
   { id: 'open_meteo_jma', name: 'JMA GSM/MSM', param: 'jma_seamless', w: 1.05, tier: 'free_nwp' },
   { id: 'open_meteo_gem', name: 'CMC GEM', param: 'gem_seamless', w: 1.0, tier: 'free_nwp' },
+  { id: 'open_meteo_hrrr', name: 'NOAA HRRR (3km)', param: 'gfs_hrrr', w: 1.25, tier: 'free_regional' },
+  { id: 'open_meteo_arome', name: 'Météo-France AROME (2km)', param: 'meteofrance_arome_france_hd', w: 1.22, tier: 'free_regional' },
+  { id: 'open_meteo_ukmo', name: 'UK Met Office', param: 'ukmo_seamless', w: 1.15, tier: 'free_regional' },
 ] as const;
+
+function regionalModelApplies(id: string, lat: number, lon: number): boolean {
+  if (id === 'open_meteo_hrrr') return lat >= 22 && lat <= 52.5 && lon >= -126 && lon <= -66;
+  if (id === 'open_meteo_arome') return lat >= 38 && lat <= 55 && lon >= -8.5 && lon <= 15.5;
+  if (id === 'open_meteo_ukmo') return lat >= 47 && lat <= 61 && lon >= -11 && lon <= 10;
+  return true;
+}
 
 import {
   cqrInterval,
@@ -132,7 +142,8 @@ export const liveWebEngine = {
 
   async fetchFusedWeather(city: City, days = 7): Promise<FusedWeatherReport> {
     const d = Math.max(1, Math.min(7, days));
-    const modelsCsv = OM_MODELS.map((m) => m.param).join(',');
+    const activeModels = OM_MODELS.filter((m) => regionalModelApplies(m.id, city.lat, city.lon));
+    const modelsCsv = activeModels.map((m) => m.param).join(',');
     const fcUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index,cloud_cover&models=${modelsCsv}&wind_speed_unit=ms&precipitation_unit=mm&temperature_unit=celsius&timezone=auto&forecast_days=${d}&timeformat=unixtime`;
     const ensUrl = `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=temperature_2m&models=ecmwf_ifs025&forecast_days=${d}&timeformat=unixtime`;
 
@@ -191,7 +202,7 @@ export const liveWebEngine = {
       const leadHours = Math.max(0, (ts - nowSec) / 3600);
       const temps: number[] = [];
       const ws: number[] = [];
-      const contribs = OM_MODELS.map((m) => {
+      const contribs = activeModels.map((m) => {
         const t = h[`temperature_2m_${m.param}`]?.[i] ?? null;
         const rh = h[`relative_humidity_2m_${m.param}`]?.[i] ?? null;
         const p = h[`precipitation_${m.param}`]?.[i] ?? null;
@@ -341,7 +352,7 @@ export const liveWebEngine = {
       alerts: [],
       custom_alerts: [],
       divergence_alerts: [],
-      provider_statuses: OM_MODELS.map((m) => ({
+      provider_statuses: activeModels.map((m) => ({
         provider_id: m.id,
         provider_name: m.name,
         tier: m.tier,
@@ -358,6 +369,7 @@ export const liveWebEngine = {
         error: null,
       })),
       metar_observation: null,
+      nowcast_assimilation: null,
       ensemble,
     };
   },

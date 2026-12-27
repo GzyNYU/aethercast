@@ -2,4 +2,10 @@
 name = "weather-math"
 version.workspace = true
 edition.workspace = true
-description = "Pure no-I/O meteorological physics, robust fusion statistics, lead-time weighting & CQR calibration"
+license = "MIT"
+repository = "https://github.com/GzyNYU/aethercast"
+homepage = "https://gzynyu.github.io/aethercast/"
+readme = "../../README.md"
+keywords = ["weather", "meteorology", "fusion", "wasm", "calibration"]
+categories = ["science", "mathematics", "no-std"]
+description = "Pure no-I/O meteorological physics, robust Huber fusion, METAR nowcast assimilation, lead-time weighting, CQR & PAV isotonic calibration"

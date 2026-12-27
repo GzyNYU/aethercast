@@ -9,6 +9,7 @@ import {
   leadTimeWeightFactor,
   madZScores,
   median,
+  nowcastNudgeDelta,
   quantile,
   wbgtC,
   weightedHuber,
@@ -75,5 +76,19 @@ describe('wasmMath shared meteorological primitives', () => {
     }
     expect(cal[1]).toBeCloseTo(0.5, 6);
     expect(cal[2]).toBeCloseTo(0.5, 6);
+  });
+
+  it('decays METAR nowcast assimilation nudge smoothly and gates stale/distant stations', () => {
+    expect(nowcastNudgeDelta(10, 6, 10, 50, 10, 10, 0)).toBe(0);
+    expect(nowcastNudgeDelta(10, 6, 120, 5, 10, 10, 0)).toBe(0);
+    const d0 = nowcastNudgeDelta(10, 6, 10, 5, 0, 200, 0);
+    const d3 = nowcastNudgeDelta(10, 6, 10, 5, 0, 200, 3);
+    const d8 = nowcastNudgeDelta(10, 6, 10, 5, 0, 200, 8);
+    expect(d0).toBeGreaterThan(d3);
+    expect(d3).toBeGreaterThan(0);
+    expect(d8).toBe(0);
+    expect(leadTimeWeightFactor('open_meteo_hrrr', 6)).toBeGreaterThan(
+      leadTimeWeightFactor('open_meteo_icon', 6)
+    );
   });
 });

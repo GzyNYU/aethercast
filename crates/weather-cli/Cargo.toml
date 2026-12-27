@@ -2,6 +2,13 @@
 name = "weather-cli"
 version.workspace = true
 edition.workspace = true
+license = "MIT"
+repository = "https://github.com/GzyNYU/aethercast"
+homepage = "https://gzynyu.github.io/aethercast/"
+readme = "../../README.md"
+keywords = ["weather", "cli", "forecast", "ecmwf", "metar"]
+categories = ["command-line-utilities", "science"]
+description = "AetherCast CLI — multi-source weather fusion, METAR nowcast assimilation, ERA5 backtesting, independent airport verification & alert sentinel"
 
 [[bin]]
 name = "aethercast"

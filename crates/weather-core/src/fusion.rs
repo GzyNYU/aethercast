@@ -4,8 +4,9 @@ use crate::physics::{
 };
 use crate::types::{
     AirQualitySnapshot, CanonicalCondition, City, ConsensusTier, CustomAlertRule, DivergenceAlert,
-    FusedDailySummary, FusedHourlyPoint, HourlyDataPoint, ProviderForecast, SourceContribution,
-    SourcePrior, TriggeredCustomAlert, WeatherCategory,
+    FusedDailySummary, FusedHourlyPoint, HourlyDataPoint, MetarObservation,
+    NowcastAssimilationMeta, ProviderForecast, SourceContribution, SourcePrior,
+    TriggeredCustomAlert, WeatherCategory,
 };
 use chrono::{TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
@@ -163,9 +164,114 @@ pub fn collinearity_discount(provider_id: &str, active_ids: &[&str], lat: f64, l
     let in_nordic = (55.0..=72.0).contains(&lat) && (4.0..=32.0).contains(&lon);
     if provider_id == "met_norway" && !in_nordic && active_ids.contains(&"open_meteo_ecmwf") {
         0.78
+    } else if provider_id == "open_meteo_gfs" && active_ids.contains(&"open_meteo_hrrr") {
+        0.88
     } else {
         1.0
     }
+}
+
+/// Apply 0–6h METAR ground-station bias nudging (nowcast assimilation) with:
+/// - Haversine distance & staleness gating (<= 45 km, -15..95 min)
+/// - Standard lapse-rate elevation alignment
+/// - ±6°C outlier clamp & exponential decay (`tau = 3.5h`, tapers to 0 at `h = 8`)
+/// - Mild near-term uncertainty tightening preserving `p10 <= p25 <= temp <= p75 <= p90`
+pub fn apply_metar_nowcast_assimilation(
+    city: &City,
+    metar: &MetarObservation,
+    hourly: &mut [FusedHourlyPoint],
+    daily: &mut [FusedDailySummary],
+) -> Option<NowcastAssimilationMeta> {
+    let obs_temp = metar.temp_c?;
+    let first = hourly.first()?;
+    let t0_ts = first.timestamp;
+    let pre_temp = first.temp_c;
+    let dist_km = metar.distance_km.or_else(|| {
+        match (metar.lat, metar.lon) {
+            (Some(mlat), Some(mlon)) => Some(weather_math::haversine_km(city.lat, city.lon, mlat, mlon)),
+            _ => None,
+        }
+    })?;
+    let now_utc = Utc::now().timestamp();
+    let obs_age_min = (now_utc - metar.observed_at_utc) as f64 / 60.0;
+    let tau = weather_math::NOWCAST_DECAY_TAU_HOURS;
+
+    let (raw_delta, applied_t0, confidence) = weather_math::nowcast_nudge_params(
+        obs_temp,
+        pre_temp,
+        obs_age_min,
+        dist_km,
+        metar.elevation_m,
+        city.elevation_m,
+    )?;
+
+    if applied_t0.abs() < 0.05 {
+        return None;
+    }
+
+    for pt in hourly.iter_mut() {
+        let lead_h = (pt.timestamp - t0_ts) as f64 / 3600.0;
+        let delta = weather_math::nowcast_nudge_at_lead(applied_t0, lead_h, tau);
+        if delta.abs() < 1e-6 {
+            continue;
+        }
+        let tighten = (1.0 - 0.22 * confidence * (-lead_h / tau).exp()).clamp(0.7, 1.0);
+        let old_t = pt.temp_c;
+        let new_t = old_t + delta;
+
+        let lo_10 = (old_t - pt.temp_p10).max(0.0) * tighten;
+        let lo_25 = (old_t - pt.temp_p25).max(0.0) * tighten;
+        let hi_75 = (pt.temp_p75 - old_t).max(0.0) * tighten;
+        let hi_90 = (pt.temp_p90 - old_t).max(0.0) * tighten;
+
+        pt.temp_c = round1(new_t);
+        pt.temp_p25 = round1(new_t - lo_25).min(pt.temp_c);
+        pt.temp_p10 = round1(new_t - lo_10).min(pt.temp_p25);
+        pt.temp_p75 = round1(new_t + hi_75).max(pt.temp_c);
+        pt.temp_p90 = round1(new_t + hi_90).max(pt.temp_p75);
+        pt.temp_min = round1(pt.temp_min + delta);
+        pt.temp_max = round1(pt.temp_max + delta);
+
+        pt.feels_like_c = round1(feels_like_c(pt.temp_c, pt.humidity_pct, pt.wind_speed_ms));
+        pt.dew_point_c = round1(dew_point_c(pt.temp_c, pt.humidity_pct));
+        pt.wet_bulb_c = round1(wet_bulb_c(pt.temp_c, pt.humidity_pct));
+        pt.wbgt_c = round1(wbgt_c(pt.temp_c, pt.humidity_pct, pt.wind_speed_ms, pt.uv_index));
+        pt.vpd_kpa = round2(vpd_kpa(pt.temp_c, pt.humidity_pct));
+    }
+
+    // Keep Day-0 daily min/max consistent with assimilated near-term hours
+    if let Some(d0) = daily.first_mut() {
+        let tz: Tz = city.timezone.parse().unwrap_or(chrono_tz::UTC);
+        let d0_temps: Vec<f64> = hourly
+            .iter()
+            .filter(|pt| {
+                Utc.timestamp_opt(pt.timestamp, 0)
+                    .single()
+                    .map(|dt| dt.with_timezone(&tz).format("%Y-%m-%d").to_string() == d0.date)
+                    .unwrap_or(false)
+            })
+            .map(|pt| pt.temp_c)
+            .collect();
+        if let (Some(min_t), Some(max_t)) = (
+            d0_temps.iter().copied().reduce(f64::min),
+            d0_temps.iter().copied().reduce(f64::max),
+        ) {
+            d0.temp_min = round1(min_t);
+            d0.temp_max = round1(max_t);
+        }
+    }
+
+    Some(NowcastAssimilationMeta {
+        applied: true,
+        station_icao: metar.icao_id.clone(),
+        distance_km: round1(dist_km),
+        obs_age_min: round1(obs_age_min.max(0.0)),
+        raw_delta_c: round2(raw_delta),
+        applied_t0_delta_c: round2(applied_t0),
+        confidence: round2(confidence),
+        decay_tau_hours: tau,
+        pre_assimilation_temp_c: round1(pre_temp),
+    })
 }
 
 pub struct FusionResult {

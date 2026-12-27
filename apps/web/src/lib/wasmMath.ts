@@ -8,6 +8,7 @@ import initWasm, {
   wasm_lead_time_factor,
   wasm_mad_z_scores,
   wasm_median,
+  wasm_nowcast_nudge_delta,
   wasm_quantile,
   wasm_wbgt_c,
   wasm_weighted_huber,
@@ -154,6 +155,8 @@ export function feelsLikeC(tempC: number, rhPct: number, windMs: number): number
 export function leadTimeWeightFactor(providerId: string, leadHours: number): number {
   if (wasmReady) return wasm_lead_time_factor(providerId, leadHours);
   if (leadHours <= 24) {
+    if (providerId === 'open_meteo_hrrr' || providerId === 'open_meteo_arome') return 1.18;
+    if (providerId === 'open_meteo_ukmo') return 1.12;
     if (providerId === 'open_meteo_icon') return 1.08;
     if (providerId === 'open_meteo_ecmwf' || providerId === 'met_norway') return 1.06;
     if (providerId === 'open_meteo_aifs') return 0.98;
@@ -165,6 +168,11 @@ export function leadTimeWeightFactor(providerId: string, leadHours: number): num
       return 0.98 + 0.34 * t;
     case 'open_meteo_ecmwf':
       return 1.06 + 0.06 * t;
+    case 'open_meteo_hrrr':
+    case 'open_meteo_arome':
+      return 1.18 - 0.38 * t;
+    case 'open_meteo_ukmo':
+      return 1.12 - 0.16 * t;
     case 'open_meteo_icon':
       return 1.08 - 0.24 * t;
     case 'open_meteo_gfs':
@@ -175,6 +183,60 @@ export function leadTimeWeightFactor(providerId: string, leadHours: number): num
     default:
       return 1.0;
   }
+}
+
+export function nowcastNudgeDelta(
+  obsTempC: number,
+  fusedT0C: number,
+  obsAgeMin: number,
+  stationDistKm: number,
+  stationElevM: number | null,
+  cityElevM: number,
+  leadHours: number,
+  tauHours = 3.5
+): number {
+  if (wasmReady) {
+    return wasm_nowcast_nudge_delta(
+      obsTempC,
+      fusedT0C,
+      obsAgeMin,
+      stationDistKm,
+      stationElevM ?? Number.NaN,
+      cityElevM,
+      leadHours,
+      tauHours
+    );
+  }
+  if (
+    !Number.isFinite(obsTempC) ||
+    !Number.isFinite(fusedT0C) ||
+    !Number.isFinite(obsAgeMin) ||
+    !Number.isFinite(stationDistKm) ||
+    !Number.isFinite(cityElevM) ||
+    !Number.isFinite(leadHours) ||
+    !Number.isFinite(tauHours) ||
+    tauHours <= 0 ||
+    stationDistKm > 45 ||
+    obsAgeMin < -15 ||
+    obsAgeMin > 95 ||
+    leadHours < 0 ||
+    leadHours >= 8
+  ) {
+    return 0;
+  }
+  let obsAdj = obsTempC;
+  if (stationElevM !== null && Number.isFinite(stationElevM)) {
+    const dm = cityElevM - stationElevM;
+    if (Math.abs(dm) > 100 && Math.abs(dm) < 4000) {
+      obsAdj = obsTempC - 0.0065 * dm;
+    }
+  }
+  const rawDelta = Math.max(-6, Math.min(6, obsAdj - fusedT0C));
+  const distConf = Math.max(0.15, Math.min(1, 1 - Math.max(0, stationDistKm) / 50));
+  const ageConf = Math.max(0.25, Math.min(1, 1 - Math.max(0, obsAgeMin) / 110));
+  const conf = Math.max(0.15, Math.min(0.92, distConf * ageConf));
+  const taper = Math.max(0, Math.min(1, (8 - leadHours) / 2));
+  return rawDelta * conf * Math.exp(-leadHours / tauHours) * taper;
 }
 
 export function cqrInterval(

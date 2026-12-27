@@ -10,6 +10,7 @@ export const wasm_isotonic_calibrate: (a: number, b: number, c: number, d: numbe
 export const wasm_lead_time_factor: (a: number, b: number, c: number) => number;
 export const wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
 export const wasm_median: (a: number, b: number) => number;
+export const wasm_nowcast_nudge_delta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
 export const wasm_quantile: (a: number, b: number, c: number) => number;
 export const wasm_wbgt_c: (a: number, b: number, c: number, d: number) => number;
 export const wasm_weighted_huber: (a: number, b: number, c: number, d: number, e: number) => number;

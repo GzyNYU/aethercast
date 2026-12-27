@@ -2,6 +2,15 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [4.2.0] — 2026-12-27
+
+### Added
+- **0–6h METAR Nowcast Bias Assimilation (`weather-math` + `weather-wasm` + `weather-core`)** — Distance- & staleness-gated airport observation nudging (`<= 45 km`, `-15..95 min`) with lapse-rate elevation alignment, `±6°C` outlier clamping, exponential decay (`τ = 3.5h`, zero at `h >= 8`), and strict P10/P25/P50/P75/P90 quantile ordering. On live 11-airport METAR verification, mean `|Δ vs METAR|` dropped **`1.61°C → 0.67°C` (`-58%`, 11/11 airports improved)**.
+- **Independent Out-of-Sample Airport METAR Verification Pipeline** — Added `aethercast verify-capture` / `verify-score` and twice-daily `.github/workflows/verify-metar.yml` queuing `+6h / +12h / +24h / +48h` forecasts in `docs/verification/forecasts_pending.jsonl` and scoring them against real AviationWeather airport thermometers (zero ERA5 dependency) directly inside `docs/BENCHMARKS.md`.
+- **Auto-Enabled High-Resolution Regional NWP (Zero-Key)** — Added **NOAA HRRR (3 km, CONUS)**, **Météo-France AROME HD (2 km, Western/Central Europe)**, and **UK Met Office (UK/North Sea)** with geographic activation gating, Day-1 boosted lead-time weights, and GFS/HRRR collinearity discounting (`0.88`).
+- **Hardened `@gzynyu/aethercast-mcp` (`npx`) Launcher** — Added Intel Mac (`darwin/x64`) support and mandatory SHA-256 verification against GitHub Release `SHA256SUMS.txt` before binary extraction.
+- **UI & Distribution Polish** — Added `Nowcast Assimilated` badge & pre-assimilation comparison row inside `MetarTruthCard.tsx`, regional model colors, crates.io metadata for `weather-math` & `weather-cli`, Obtainium Android instructions, and updated `v4.2.0` `docs/LAUNCH.md` drafts.
+
 ## [4.1.0] — 2026-12-27
 
 ### Added

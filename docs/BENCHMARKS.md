@@ -1,6 +1,6 @@
 # Global Multi-Model Weather Benchmark
 
-**Generated:** 2026-12-27 17:27 UTC · **Cities Evaluated:** 12/12 · **Window:** 7 days vs ERA5 Reanalysis Truth
+**Generated:** 2026-12-27 19:22 UTC · **Cities Evaluated:** 12/12 · **Window:** 7 days vs ERA5 Reanalysis Truth
 
 Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.yml`).
 
@@ -21,11 +21,11 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 | Model | Day 1 | Day 2 | Day 3 | Day 5 |
 | :--- | :---: | :---: | :---: | :---: |
-| Multi-Model Fusion | 0.562 | 0.671 | 0.786 | 1.001 |
-| ECMWF IFS | 1.087 | 1.188 | 1.317 | 1.627 |
-| ECMWF AIFS (AI) | 1.024 | 1.073 | 1.183 | 1.363 |
-| NOAA GFS | 1.163 | 1.303 | 1.431 | 1.715 |
-| DWD ICON | 0.996 | 1.104 | 1.201 | 1.510 |
+| Multi-Model Fusion | 0.565 | 0.674 | 0.791 | 1.003 |
+| ECMWF IFS | 1.087 | 1.188 | 1.319 | 1.628 |
+| ECMWF AIFS (AI) | 1.025 | 1.073 | 1.184 | 1.363 |
+| NOAA GFS | 1.162 | 1.304 | 1.434 | 1.718 |
+| DWD ICON | 1.000 | 1.108 | 1.205 | 1.512 |
 
 ## Per-City Results Across Climate Zones
 
@@ -46,11 +46,22 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 ## Live METAR Airport Ground-Truth Spot Check
 
-| City | ICAO Station | Observed METAR | AetherCast Fused | Δ vs METAR | Wind |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| New York | `KJRB` | 7.8°C | 5.6°C | -2.2°C | 2.1 m/s |
-| Tokyo | `RJTT` | 4.0°C | -0.4°C | -4.4°C | 5.1 m/s |
-| Zurich | `LSZH` | 5.0°C | 4.6°C | -0.4°C | 1.5 m/s |
-| Singapore | `WSSL` | 26.0°C | 23.7°C | -2.3°C | 0.5 m/s |
-| Sydney | `YSSY` | 22.0°C | 19.8°C | -2.2°C | 2.6 m/s |
-| Reykjavik | `BIRK` | 3.0°C | 3.5°C | +0.5°C | 8.2 m/s |
+| City | ICAO Station | Observed METAR | Pre-Assim Fused | Assimilated Fused | Δ After Assim | Wind |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| London | `EGLC` | 11.0°C | 10.2°C | 10.6°C | -0.4°C | 7.2 m/s |
+| New York | `KJRB` | 8.9°C | 6.8°C | 8.4°C | -0.5°C | 1.5 m/s |
+| Beijing | `ZBAA` | -5.0°C | -3.6°C | -4.1°C | +0.9°C | 4.1 m/s |
+| Tokyo | `RJTT` | 2.0°C | -1.0°C | 0.5°C | -1.5°C | 2.6 m/s |
+| Zurich | `LSMD` | 6.0°C | 4.8°C | 5.5°C | -0.5°C | 1.5 m/s |
+| Singapore | `WSSL` | 25.0°C | 23.7°C | 24.5°C | -0.5°C | 2.6 m/s |
+| Sydney | `YSSY` | 21.0°C | 19.9°C | 20.6°C | -0.4°C | 3.6 m/s |
+| Reykjavik | `BIRK` | 3.0°C | 3.2°C | 3.0°C | +0.0°C | 9.3 m/s |
+| Denver | `KBKF` | 11.9°C | 8.1°C | 9.9°C | -2.0°C | 3.6 m/s |
+| Cairo | `HECA` | 17.0°C | 15.7°C | 16.7°C | -0.3°C | 8.7 m/s |
+| Sao Paulo | `SBMT` | 26.0°C | 27.5°C | 26.4°C | +0.4°C | 6.2 m/s |
+
+## Independent Out-of-Sample Airport METAR Verification
+
+Strictly out-of-sample verification against **real physical airport METAR thermometers** (zero ERA5 dependency), automatically updated by `.github/workflows/verify-metar.yml`.
+
+> Pending first +6h maturation window (48 captured forecast targets queued for scoring).

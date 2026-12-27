@@ -6,6 +6,69 @@
 /// Standard environmental temperature lapse rate: -6.5 °C per 1000m elevation gain.
 pub const STANDARD_LAPSE_RATE_C_PER_M: f64 = 0.0065;
 
+/// Default e-folding decay time constant (hours) for METAR 0–6h nowcast bias assimilation.
+pub const NOWCAST_DECAY_TAU_HOURS: f64 = 3.5;
+
+/// Great-circle Haversine distance between two WGS-84 coordinates in kilometers.
+pub fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    const EARTH_RADIUS_KM: f64 = 6371.0;
+    let d_lat = (lat2 - lat1).to_radians();
+    let d_lon = (lon2 - lon1).to_radians();
+    let a = (d_lat * 0.5).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (d_lon * 0.5).sin().powi(2);
+    2.0 * EARTH_RADIUS_KM * a.sqrt().atan2((1.0 - a).max(0.0).sqrt())
+}
+
+/// Compute METAR nowcast assimilation parameters at lead hour `t = 0`:
+/// Returns `Some((raw_delta_c, applied_t0_delta_c, confidence))`, or `None` if the station is
+/// too far (> 45 km), too stale (> 95 min / < -15 min), or has non-finite inputs.
+pub fn nowcast_nudge_params(
+    obs_temp_c: f64,
+    fused_t0_c: f64,
+    obs_age_min: f64,
+    station_dist_km: f64,
+    station_elev_m: Option<f64>,
+    city_elev_m: f64,
+) -> Option<(f64, f64, f64)> {
+    if !obs_temp_c.is_finite()
+        || !fused_t0_c.is_finite()
+        || !obs_age_min.is_finite()
+        || !station_dist_km.is_finite()
+        || !city_elev_m.is_finite()
+    {
+        return None;
+    }
+    if let Some(se) = station_elev_m {
+        if !se.is_finite() {
+            return None;
+        }
+    }
+    if station_dist_km > 45.0 || !(-15.0..=95.0).contains(&obs_age_min) {
+        return None;
+    }
+    let obs_adj = lapse_rate_adjust(obs_temp_c, station_elev_m, city_elev_m).0;
+    let raw_delta = obs_adj - fused_t0_c;
+    let clamped_delta = raw_delta.clamp(-6.0, 6.0);
+    let dist_conf = (1.0 - station_dist_km.max(0.0) / 50.0).clamp(0.15, 1.0);
+    let age_conf = (1.0 - obs_age_min.max(0.0) / 110.0).clamp(0.25, 1.0);
+    let confidence = (dist_conf * age_conf).clamp(0.15, 0.92);
+    Some((raw_delta, clamped_delta * confidence, confidence))
+}
+
+/// Exponentially decayed METAR bias nudge at forecast `lead_hours` (`h = 0..8`), tapering cleanly to 0 at `h >= 8`.
+pub fn nowcast_nudge_at_lead(applied_t0_delta: f64, lead_hours: f64, tau_hours: f64) -> f64 {
+    if !applied_t0_delta.is_finite()
+        || !lead_hours.is_finite()
+        || !tau_hours.is_finite()
+        || !(0.0..8.0).contains(&lead_hours)
+        || tau_hours <= 0.0
+    {
+        return 0.0;
+    }
+    let taper = ((8.0 - lead_hours) / 2.0).clamp(0.0, 1.0);
+    applied_t0_delta * (-lead_hours / tau_hours).exp() * taper
+}
+
 /// Adjust temperature from a model grid elevation to the target coordinate's true elevation.
 /// Only applies when |target_elev - grid_elev| > 100m to avoid noise on flat terrain.
 pub fn lapse_rate_adjust(temp_c: f64, grid_elev_m: Option<f64>, target_elev_m: f64) -> (f64, bool) {
@@ -398,6 +461,8 @@ pub fn eval_harmonic(coeffs: (f64, f64, f64), local_hour: f64) -> f64 {
 pub fn lead_time_weight_factor(provider_id: &str, lead_hours: f64) -> f64 {
     if lead_hours <= 24.0 {
         return match provider_id {
+            "open_meteo_hrrr" | "open_meteo_arome" => 1.18,
+            "open_meteo_ukmo" => 1.12,
             "open_meteo_icon" => 1.08,
             "open_meteo_ecmwf" | "met_norway" => 1.06,
             "open_meteo_aifs" => 0.98,
@@ -408,6 +473,8 @@ pub fn lead_time_weight_factor(provider_id: &str, lead_hours: f64) -> f64 {
     match provider_id {
         "open_meteo_aifs" => 0.98 + 0.34 * t,
         "open_meteo_ecmwf" => 1.06 + 0.06 * t,
+        "open_meteo_hrrr" | "open_meteo_arome" => 1.18 - 0.38 * t,
+        "open_meteo_ukmo" => 1.12 - 0.16 * t,
         "open_meteo_icon" => 1.08 - 0.24 * t,
         "open_meteo_gfs" => 1.00 - 0.12 * t,
         "open_meteo_jma" | "open_meteo_gem" => 1.00 - 0.20 * t,
@@ -512,5 +579,49 @@ mod tests {
         assert!(lo < 9.5 && hi > 10.6);
         assert!((lo - (10.0 - 0.5 * 1.2 - 0.4)).abs() < 1e-9);
         assert!((hi - (10.0 + 0.6 * 1.2 + 0.4)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_nowcast_nudge_decay_and_bounds() {
+        // Too far or too stale -> None
+        assert!(nowcast_nudge_params(10.0, 6.0, 10.0, 50.0, Some(10.0), 10.0).is_none());
+        assert!(nowcast_nudge_params(10.0, 6.0, 120.0, 5.0, Some(10.0), 10.0).is_none());
+        assert!(nowcast_nudge_params(10.0, 6.0, -30.0, 5.0, Some(10.0), 10.0).is_none());
+        // Elevation adjustment: station 200m lower than city -> adjust obs temp down by 1.3°C
+        let (raw, applied, conf) =
+            nowcast_nudge_params(10.0, 6.0, 11.0, 5.0, Some(0.0), 200.0).unwrap();
+        assert!((raw - 2.7).abs() < 1e-6);
+        assert!(conf > 0.75 && conf <= 0.92);
+        assert!(applied > 2.0 && applied < raw);
+        // Extreme outlier clamped to ±6°C before confidence scaling
+        let (_, extreme_applied, ext_conf) =
+            nowcast_nudge_params(30.0, 5.0, 0.0, 0.0, Some(0.0), 0.0).unwrap();
+        assert!((extreme_applied - 6.0 * ext_conf).abs() < 1e-6);
+        // Smooth decay to zero at h >= 8
+        let d0 = nowcast_nudge_at_lead(applied, 0.0, NOWCAST_DECAY_TAU_HOURS);
+        let d3 = nowcast_nudge_at_lead(applied, 3.0, NOWCAST_DECAY_TAU_HOURS);
+        let d7 = nowcast_nudge_at_lead(applied, 7.0, NOWCAST_DECAY_TAU_HOURS);
+        let d8 = nowcast_nudge_at_lead(applied, 8.0, NOWCAST_DECAY_TAU_HOURS);
+        assert!(d0 > d3 && d3 > d7 && d7 > 0.0);
+        assert_eq!(d8, 0.0);
+        assert_eq!(nowcast_nudge_at_lead(applied, -1.0, NOWCAST_DECAY_TAU_HOURS), 0.0);
+        // Haversine sanity check: NYC to London ~5570 km
+        let nyc_lon = haversine_km(40.7128, -74.0060, 51.5072, -0.1276);
+        assert!((nyc_lon - 5570.0).abs() < 30.0);
+    }
+
+    #[test]
+    fn test_regional_lead_time_weight_factor() {
+        let hrrr_d1 = lead_time_weight_factor("open_meteo_hrrr", 6.0);
+        let arome_d1 = lead_time_weight_factor("open_meteo_arome", 12.0);
+        let ukmo_d1 = lead_time_weight_factor("open_meteo_ukmo", 12.0);
+        let icon_d1 = lead_time_weight_factor("open_meteo_icon", 12.0);
+        assert!(hrrr_d1 > ukmo_d1 && ukmo_d1 > icon_d1);
+        assert!((hrrr_d1 - arome_d1).abs() < 1e-9);
+
+        let hrrr_d5 = lead_time_weight_factor("open_meteo_hrrr", 120.0);
+        let aifs_d5 = lead_time_weight_factor("open_meteo_aifs", 120.0);
+        assert!(aifs_d5 > hrrr_d5);
+        assert!((hrrr_d5 - 0.80).abs() < 1e-9);
     }
 }

@@ -1,10 +1,11 @@
 use anyhow::{anyhow, Result};
 use chrono::Utc;
 use clap::{Parser, Subcommand};
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use weather_core::notify::{dispatch_notification, evaluate_sentinel_alerts, SentinelConfig};
-use weather_core::providers::aux_feeds::fetch_nearest_metar;
+use weather_core::providers::aux_feeds::fetch_metar_history_by_icao;
 use weather_core::types::{City, RouteWeatherRequest};
 use weather_core::WeatherEngine;
 
@@ -56,6 +57,20 @@ enum Commands {
         days: u8,
         #[arg(long, default_value = "docs/BENCHMARKS.md")]
         out: PathBuf,
+    },
+    /// Capture live forecasts across 12 benchmark cities for future out-of-sample METAR verification
+    VerifyCapture {
+        #[arg(long, default_value = "docs/verification/forecasts_pending.jsonl")]
+        out: PathBuf,
+    },
+    /// Score matured forecasts against real historical airport METAR observations and update BENCHMARKS.md
+    VerifyScore {
+        #[arg(long, default_value = "docs/verification/forecasts_pending.jsonl")]
+        pending: PathBuf,
+        #[arg(long, default_value = "docs/verification/metar_scores.json")]
+        scores: PathBuf,
+        #[arg(long, default_value = "docs/BENCHMARKS.md")]
+        benchmark_md: PathBuf,
     },
     /// Active weather sentinel: evaluate forecast thresholds & dispatch Webhook / ntfy alerts
     Watch {
@@ -122,6 +137,165 @@ fn benchmark_cities() -> Vec<City> {
             sort_order: i as i32,
         })
         .collect()
+}
+
+fn benchmark_icao_fallback(city_id: &str) -> &'static str {
+    match city_id {
+        "bench-london" => "EGLL",
+        "bench-newyork" => "KJRB",
+        "bench-beijing" => "ZBAA",
+        "bench-tokyo" => "RJTT",
+        "bench-lhasa" => "ZULS",
+        "bench-zurich" => "LSZH",
+        "bench-singapore" => "WSSS",
+        "bench-sydney" => "YSSY",
+        "bench-reykjavik" => "BIRK",
+        "bench-denver" => "KDEN",
+        "bench-cairo" => "HECA",
+        "bench-saopaulo" => "SBSP",
+        _ => "EGLL",
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PendingVerificationRecord {
+    issued_at_utc: i64,
+    city: String,
+    icao: String,
+    target_utc: i64,
+    lead_hours: u8,
+    fused_temp_c: f64,
+    pre_assim_temp_c: f64,
+    models: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct VerificationBucket {
+    model_id: String,
+    lead_hours: u8,
+    abs_err_sum: f64,
+    bias_sum: f64,
+    count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct MetarScoresStore {
+    updated_at_utc: i64,
+    pending_count: usize,
+    total_scored_pairs: u64,
+    buckets: Vec<VerificationBucket>,
+}
+
+const VERIFY_SECTION_HEADING: &str = "## Independent Out-of-Sample Airport METAR Verification";
+
+fn render_metar_verification_section(store: &MetarScoresStore) -> String {
+    let mut lines = vec![
+        VERIFY_SECTION_HEADING.to_string(),
+        "".to_string(),
+        "Strictly out-of-sample verification against **real physical airport METAR thermometers** (zero ERA5 dependency), automatically updated by `.github/workflows/verify-metar.yml`.".to_string(),
+        "".to_string(),
+    ];
+    if store.buckets.is_empty() {
+        lines.push(format!(
+            "> Pending first +6h maturation window ({} captured forecast targets queued for scoring).",
+            store.pending_count
+        ));
+        lines.push("".to_string());
+        return lines.join("\n");
+    }
+    let mut by_model: BTreeMap<String, BTreeMap<u8, &VerificationBucket>> = BTreeMap::new();
+    for b in &store.buckets {
+        by_model
+            .entry(b.model_id.clone())
+            .or_default()
+            .insert(b.lead_hours, b);
+    }
+    lines.push(format!(
+        "**Updated:** {} UTC · **Scored Forecast Pairs:** {} · **Queued Pending:** {}",
+        chrono::DateTime::from_timestamp(store.updated_at_utc, 0)
+            .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_else(|| "—".into()),
+        store.total_scored_pairs,
+        store.pending_count
+    ));
+    lines.push("".to_string());
+    lines.push("| Model / Strategy | +6h MAE (°C) | +12h MAE (°C) | +24h MAE (°C) | +48h MAE (°C) | Samples |".to_string());
+    lines.push("| :--- | :---: | :---: | :---: | :---: | :---: |".to_string());
+
+    let label_for = |id: &str| -> String {
+        match id {
+            "aethercast_fused" => "**AetherCast Fused (Assimilated)**".to_string(),
+            "aethercast_pre_assim" => "AetherCast Fused (Pre-Assim)".to_string(),
+            "open_meteo_ecmwf" => "ECMWF IFS".to_string(),
+            "open_meteo_aifs" => "ECMWF AIFS (AI)".to_string(),
+            "open_meteo_icon" => "DWD ICON".to_string(),
+            "open_meteo_gfs" => "NOAA GFS".to_string(),
+            "open_meteo_jma" => "JMA GSM/MSM".to_string(),
+            "open_meteo_gem" => "CMC GEM".to_string(),
+            "open_meteo_hrrr" => "NOAA HRRR (3km)".to_string(),
+            "open_meteo_arome" => "Météo-France AROME (2km)".to_string(),
+            "open_meteo_ukmo" => "UK Met Office".to_string(),
+            "met_norway" => "MET Norway".to_string(),
+            other => other.to_string(),
+        }
+    };
+
+    let mut rows: Vec<(f64, String)> = Vec::new();
+    for (model_id, leads) in &by_model {
+        let mut total_n = 0u64;
+        let mut weighted_err = 0.0;
+        let cell = |lh: u8| -> String {
+            leads
+                .get(&lh)
+                .filter(|b| b.count > 0)
+                .map(|b| format!("{:.2}", b.abs_err_sum / b.count as f64))
+                .unwrap_or_else(|| "—".into())
+        };
+        for b in leads.values() {
+            total_n += b.count;
+            weighted_err += b.abs_err_sum;
+        }
+        let sort_key = if total_n > 0 {
+            weighted_err / total_n as f64
+        } else {
+            999.0
+        };
+        rows.push((
+            sort_key,
+            format!(
+                "| {} | {} | {} | {} | {} | {} |",
+                label_for(model_id),
+                cell(6),
+                cell(12),
+                cell(24),
+                cell(48),
+                total_n
+            ),
+        ));
+    }
+    rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    for (_, row) in rows {
+        lines.push(row);
+    }
+    lines.push("".to_string());
+    lines.join("\n")
+}
+
+fn upsert_verify_section(md_path: &PathBuf, section: &str) -> Result<()> {
+    let existing = std::fs::read_to_string(md_path).unwrap_or_default();
+    let updated = if let Some(idx) = existing.find(VERIFY_SECTION_HEADING) {
+        let prefix = existing[..idx].trim_end();
+        format!("{prefix}\n\n{section}")
+    } else if existing.trim().is_empty() {
+        section.to_string()
+    } else {
+        format!("{}\n\n{section}", existing.trim_end())
+    };
+    if let Some(parent) = md_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(md_path, updated)?;
+    Ok(())
 }
 
 async fn resolve_city(engine: &WeatherEngine, query: &str) -> Result<City> {
@@ -289,33 +463,35 @@ async fn main() -> Result<()> {
                             bt.ablation.p10_p90_coverage_pct
                         ));
                         // Best-effort live METAR airport ground-truth vs AetherCast Fused check (timeout bounded)
-                        if let Ok(Some(metar)) = tokio::time::timeout(
-                            std::time::Duration::from_secs(2),
-                            fetch_nearest_metar(&engine.client, city.lat, city.lon),
+                        if let Ok(Ok(rep)) = tokio::time::timeout(
+                            std::time::Duration::from_secs(6),
+                            engine.fetch_fused_weather(city, 1, true, None::<fn(_)>),
                         )
                         .await
                         {
-                            if let Some(obs_t) = metar.temp_c {
-                                let (fused_s, delta_s) = match tokio::time::timeout(
-                                    std::time::Duration::from_secs(4),
-                                    engine.fetch_fused_weather(city, 1, false, None::<fn(_)>),
-                                )
-                                .await
-                                {
-                                    Ok(Ok(rep)) => {
-                                        let d = rep.current.temp_c - obs_t;
-                                        (format!("{:.1}°C", rep.current.temp_c), format!("{:+.1}°C", d))
-                                    }
-                                    _ => ("—".into(), "—".into()),
-                                };
-                                let wind_s = metar
-                                    .wind_speed_ms
-                                    .map(|w| format!("{w:.1} m/s"))
-                                    .unwrap_or_else(|| "—".into());
-                                metar_rows.push(format!(
-                                    "| {} | `{}` | {:.1}°C | {} | {} | {} |",
-                                    city.name, metar.icao_id, obs_t, fused_s, delta_s, wind_s
-                                ));
+                            if let Some(metar) = &rep.metar_observation {
+                                if let Some(obs_t) = metar.temp_c {
+                                    let pre_t = rep
+                                        .nowcast_assimilation
+                                        .as_ref()
+                                        .map(|a| a.pre_assimilation_temp_c)
+                                        .unwrap_or(rep.current.temp_c);
+                                    let delta_after = rep.current.temp_c - obs_t;
+                                    let wind_s = metar
+                                        .wind_speed_ms
+                                        .map(|w| format!("{w:.1} m/s"))
+                                        .unwrap_or_else(|| "—".into());
+                                    metar_rows.push(format!(
+                                        "| {} | `{}` | {:.1}°C | {:.1}°C | {:.1}°C | {:+.1}°C | {} |",
+                                        city.name,
+                                        metar.icao_id,
+                                        obs_t,
+                                        pre_t,
+                                        rep.current.temp_c,
+                                        delta_after,
+                                        wind_s
+                                    ));
+                                }
                             }
                         }
                         for r in &bt.leaderboard {
@@ -412,9 +588,20 @@ async fn main() -> Result<()> {
                 md.push("".to_string());
                 md.push("## Live METAR Airport Ground-Truth Spot Check".to_string());
                 md.push("".to_string());
-                md.push("| City | ICAO Station | Observed METAR | AetherCast Fused | Δ vs METAR | Wind |".to_string());
-                md.push("| :--- | :---: | :---: | :---: | :---: | :---: |".to_string());
+                md.push("| City | ICAO Station | Observed METAR | Pre-Assim Fused | Assimilated Fused | Δ After Assim | Wind |".to_string());
+                md.push("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |".to_string());
                 md.extend(metar_rows);
+            }
+            // Preserve existing Independent Out-of-Sample Airport METAR Verification section
+            let existing_md = std::fs::read_to_string(&out).unwrap_or_default();
+            if let Some(idx) = existing_md.find(VERIFY_SECTION_HEADING) {
+                md.push("".to_string());
+                md.push(existing_md[idx..].trim_end().to_string());
+            } else if let Ok(raw_scores) = std::fs::read_to_string("docs/verification/metar_scores.json") {
+                if let Ok(store) = serde_json::from_str::<MetarScoresStore>(&raw_scores) {
+                    md.push("".to_string());
+                    md.push(render_metar_verification_section(&store).trim_end().to_string());
+                }
             }
             md.push("".to_string());
 
@@ -423,6 +610,214 @@ async fn main() -> Result<()> {
             }
             std::fs::write(&out, md.join("\n"))?;
             println!("Wrote benchmark report to {}", out.display());
+        }
+        Commands::VerifyCapture { out } => {
+            let cities = benchmark_cities();
+            let now_utc = Utc::now().timestamp();
+            let cutoff_utc = now_utc - 14 * 86400;
+
+            let mut records: Vec<PendingVerificationRecord> = std::fs::read_to_string(&out)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| serde_json::from_str::<PendingVerificationRecord>(l).ok())
+                .filter(|r| r.issued_at_utc >= cutoff_utc)
+                .collect();
+            let mut seen: HashSet<(i64, String, i64)> = records
+                .iter()
+                .map(|r| (r.issued_at_utc / 3600, r.city.clone(), r.target_utc))
+                .collect();
+
+            let mut added = 0usize;
+            for city in &cities {
+                print!("Capturing {} ({})... ", city.name, benchmark_icao_fallback(&city.id));
+                match engine.fetch_fused_weather(city, 3, true, None::<fn(_)>).await {
+                    Ok(rep) => {
+                        let icao = rep
+                            .metar_observation
+                            .as_ref()
+                            .map(|m| m.icao_id.clone())
+                            .unwrap_or_else(|| benchmark_icao_fallback(&city.id).to_string());
+                        let t0_ts = rep.hourly.first().map(|h| h.timestamp).unwrap_or(now_utc);
+                        let t0_nudge = rep
+                            .nowcast_assimilation
+                            .as_ref()
+                            .map(|a| a.applied_t0_delta_c)
+                            .unwrap_or(0.0);
+                        let tau = rep
+                            .nowcast_assimilation
+                            .as_ref()
+                            .map(|a| a.decay_tau_hours)
+                            .unwrap_or(3.5);
+                        let mut city_added = 0usize;
+                        for lead_h in [6u8, 12, 24, 48] {
+                            let target_ts = t0_ts + (lead_h as i64) * 3600;
+                            let Some(pt) = rep
+                                .hourly
+                                .iter()
+                                .min_by_key(|h| (h.timestamp - target_ts).abs())
+                            else {
+                                continue;
+                            };
+                            if (pt.timestamp - target_ts).abs() > 1800 {
+                                continue;
+                            }
+                            let key = (now_utc / 3600, city.name.clone(), pt.timestamp);
+                            if !seen.insert(key) {
+                                continue;
+                            }
+                            let applied_lead = if (lead_h as f64) < 8.0 && t0_nudge.abs() > 0.0 {
+                                let taper = ((8.0 - lead_h as f64) / 2.0).clamp(0.0, 1.0);
+                                t0_nudge * (-(lead_h as f64) / tau).exp() * taper
+                            } else {
+                                0.0
+                            };
+                            let mut models = BTreeMap::new();
+                            for c in &pt.contributions {
+                                if let Some(t) = c.bias_adjusted_temp_c.or(c.raw_temp_c) {
+                                    models.insert(c.provider_id.clone(), (t * 100.0).round() / 100.0);
+                                }
+                            }
+                            records.push(PendingVerificationRecord {
+                                issued_at_utc: now_utc,
+                                city: city.name.clone(),
+                                icao: icao.clone(),
+                                target_utc: pt.timestamp,
+                                lead_hours: lead_h,
+                                fused_temp_c: (pt.temp_c * 100.0).round() / 100.0,
+                                pre_assim_temp_c: ((pt.temp_c - applied_lead) * 100.0).round() / 100.0,
+                                models,
+                            });
+                            city_added += 1;
+                            added += 1;
+                        }
+                        println!("OK (+{city_added} targets, ICAO {icao})");
+                    }
+                    Err(e) => {
+                        eprintln!("SKIP ({e})");
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            }
+
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let jsonl = records
+                .iter()
+                .filter_map(|r| serde_json::to_string(r).ok())
+                .collect::<Vec<_>>()
+                .join("\n");
+            std::fs::write(&out, if jsonl.is_empty() { String::new() } else { format!("{jsonl}\n") })?;
+            println!("Captured {added} new targets ({} total pending) -> {}", records.len(), out.display());
+        }
+        Commands::VerifyScore {
+            pending,
+            scores,
+            benchmark_md,
+        } => {
+            let now_utc = Utc::now().timestamp();
+            let all_pending: Vec<PendingVerificationRecord> = std::fs::read_to_string(&pending)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| serde_json::from_str::<PendingVerificationRecord>(l).ok())
+                .collect();
+
+            let mut store: MetarScoresStore = std::fs::read_to_string(&scores)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+
+            let matured_icaos: Vec<String> = all_pending
+                .iter()
+                .filter(|r| r.target_utc <= now_utc - 1800)
+                .map(|r| r.icao.clone())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+
+            let obs_all = if matured_icaos.is_empty() {
+                vec![]
+            } else {
+                let refs: Vec<&str> = matured_icaos.iter().map(|s| s.as_str()).collect();
+                fetch_metar_history_by_icao(&engine.client, &refs, 72)
+                    .await
+                    .unwrap_or_default()
+            };
+
+            let mut bucket_map: BTreeMap<(String, u8), VerificationBucket> = store
+                .buckets
+                .into_iter()
+                .map(|b| ((b.model_id.clone(), b.lead_hours), b))
+                .collect();
+
+            let mut remaining = Vec::new();
+            let mut scored_now = 0u64;
+            for rec in all_pending {
+                if rec.target_utc > now_utc - 1800 {
+                    remaining.push(rec);
+                    continue;
+                }
+                let matched = obs_all
+                    .iter()
+                    .filter(|o| o.icao_id.eq_ignore_ascii_case(&rec.icao) && o.temp_c.is_some())
+                    .min_by_key(|o| (o.observed_at_utc - rec.target_utc).abs())
+                    .filter(|o| (o.observed_at_utc - rec.target_utc).abs() <= 2100);
+
+                if let Some(obs) = matched {
+                    let y = obs.temp_c.unwrap();
+                    let mut add_err = |model_id: &str, pred: f64| {
+                        let e = pred - y;
+                        let b = bucket_map
+                            .entry((model_id.to_string(), rec.lead_hours))
+                            .or_insert_with(|| VerificationBucket {
+                                model_id: model_id.to_string(),
+                                lead_hours: rec.lead_hours,
+                                ..Default::default()
+                            });
+                        b.abs_err_sum += e.abs();
+                        b.bias_sum += e;
+                        b.count += 1;
+                    };
+                    add_err("aethercast_fused", rec.fused_temp_c);
+                    add_err("aethercast_pre_assim", rec.pre_assim_temp_c);
+                    for (mid, pred) in &rec.models {
+                        add_err(mid, *pred);
+                    }
+                    scored_now += 1;
+                } else if now_utc - rec.target_utc < 72 * 3600 {
+                    // Keep until observation arrives or window expires
+                    remaining.push(rec);
+                }
+            }
+
+            store.updated_at_utc = now_utc;
+            store.pending_count = remaining.len();
+            store.total_scored_pairs += scored_now;
+            store.buckets = bucket_map.into_values().collect();
+
+            if let Some(parent) = pending.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let rem_jsonl = remaining
+                .iter()
+                .filter_map(|r| serde_json::to_string(r).ok())
+                .collect::<Vec<_>>()
+                .join("\n");
+            std::fs::write(&pending, if rem_jsonl.is_empty() { String::new() } else { format!("{rem_jsonl}\n") })?;
+
+            if let Some(parent) = scores.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&scores, serde_json::to_string_pretty(&store)?)?;
+
+            let section = render_metar_verification_section(&store);
+            upsert_verify_section(&benchmark_md, &section)?;
+            println!(
+                "Scored {scored_now} matured records ({} total scored, {} pending) -> {}",
+                store.total_scored_pairs,
+                store.pending_count,
+                benchmark_md.display()
+            );
         }
         Commands::Watch {
             query,

@@ -147,6 +147,35 @@ struct MetarItem {
     raw_ob: Option<String>,
     lat: Option<f64>,
     lon: Option<f64>,
+    elev: Option<f64>,
+}
+
+fn metar_item_to_obs(item: MetarItem, ref_lat_lon: Option<(f64, f64)>) -> MetarObservation {
+    let wdir_deg = item.wdir.and_then(|v| v.as_f64());
+    // METAR wspd is in knots -> convert to m/s
+    let wspd_ms = item.wspd.map(|kt| kt * 0.514444);
+    let distance_km = match (ref_lat_lon, item.lat, item.lon) {
+        (Some((rlat, rlon)), Some(mlat), Some(mlon)) => {
+            Some(weather_math::haversine_km(rlat, rlon, mlat, mlon))
+        }
+        _ => None,
+    };
+
+    MetarObservation {
+        icao_id: item.icao_id.unwrap_or_else(|| "METAR".to_string()),
+        station_name: item.name,
+        observed_at_utc: item.obs_time.unwrap_or_else(|| chrono::Utc::now().timestamp()),
+        temp_c: item.temp,
+        dew_point_c: item.dewp,
+        wind_speed_ms: wspd_ms,
+        wind_dir_deg: wdir_deg,
+        altimeter_hpa: item.altim,
+        raw_ob: item.raw_ob,
+        lat: item.lat,
+        lon: item.lon,
+        elevation_m: item.elev,
+        distance_km,
+    }
 }
 
 /// Fetch nearest airport METAR real-time ground observation via AviationWeather (zero-key).
@@ -161,7 +190,7 @@ pub async fn fetch_nearest_metar(client: &Client, lat: f64, lon: f64) -> Option<
     );
     let resp = client
         .get(&url)
-        .header(reqwest::header::USER_AGENT, "AetherCast/2.0")
+        .header(reqwest::header::USER_AGENT, "AetherCast/4.2")
         .send()
         .await
         .ok()?;
@@ -170,26 +199,55 @@ pub async fn fetch_nearest_metar(client: &Client, lat: f64, lon: f64) -> Option<
     }
     let items: Vec<MetarItem> = resp.json().await.ok()?;
     let nearest = items.into_iter().min_by(|a, b| {
-        let da = (a.lat.unwrap_or(999.0) - lat).powi(2) + (a.lon.unwrap_or(999.0) - lon).powi(2);
-        let db = (b.lat.unwrap_or(999.0) - lat).powi(2) + (b.lon.unwrap_or(999.0) - lon).powi(2);
+        let da = match (a.lat, a.lon) {
+            (Some(mlat), Some(mlon)) => weather_math::haversine_km(lat, lon, mlat, mlon),
+            _ => f64::MAX,
+        };
+        let db = match (b.lat, b.lon) {
+            (Some(mlat), Some(mlon)) => weather_math::haversine_km(lat, lon, mlat, mlon),
+            _ => f64::MAX,
+        };
         da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
     })?;
 
-    let wdir_deg = nearest.wdir.and_then(|v| v.as_f64());
-    // METAR wspd is in knots -> convert to m/s
-    let wspd_ms = nearest.wspd.map(|kt| kt * 0.514444);
+    Some(metar_item_to_obs(nearest, Some((lat, lon))))
+}
 
-    Some(MetarObservation {
-        icao_id: nearest.icao_id.unwrap_or_else(|| "METAR".to_string()),
-        station_name: nearest.name,
-        observed_at_utc: nearest.obs_time.unwrap_or_else(|| chrono::Utc::now().timestamp()),
-        temp_c: nearest.temp,
-        dew_point_c: nearest.dewp,
-        wind_speed_ms: wspd_ms,
-        wind_dir_deg: wdir_deg,
-        altimeter_hpa: nearest.altim,
-        raw_ob: nearest.raw_ob,
-    })
+/// Fetch historical METAR observations for a batch of ICAO stations via AviationWeather (zero-key).
+pub async fn fetch_metar_history_by_icao(
+    client: &Client,
+    icao_ids: &[&str],
+    hours: u16,
+) -> Result<Vec<MetarObservation>> {
+    if icao_ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let csv = icao_ids.join(",");
+    let clamped_hours = hours.clamp(1, 96);
+    let url = format!(
+        "https://aviationweather.gov/api/data/metar?ids={}&format=json&hours={}",
+        csv, clamped_hours
+    );
+    let resp = client
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, "AetherCast/4.2")
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("AviationWeather METAR history HTTP {}", resp.status()));
+    }
+    let items: Vec<MetarItem> = resp.json().await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let obs = metar_item_to_obs(item, None);
+        if obs.temp_c.map(|t| t.is_finite()).unwrap_or(false)
+            && seen.insert((obs.icao_id.clone(), obs.observed_at_utc))
+        {
+            out.push(obs);
+        }
+    }
+    Ok(out)
 }
 
 fn meteoalarm_slug(country_code: &str) -> Option<&'static str> {

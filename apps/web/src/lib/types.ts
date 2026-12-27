@@ -199,6 +199,22 @@ export interface MetarObservation {
   wind_dir_deg: number | null;
   altimeter_hpa: number | null;
   raw_ob: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  elevation_m?: number | null;
+  distance_km?: number | null;
+}
+
+export interface NowcastAssimilationMeta {
+  applied: boolean;
+  station_icao: string;
+  distance_km: number;
+  obs_age_min: number;
+  raw_delta_c: number;
+  applied_t0_delta_c: number;
+  confidence: number;
+  decay_tau_hours: number;
+  pre_assimilation_temp_c: number;
 }
 
 export interface ProviderRunStatus {
@@ -250,6 +266,7 @@ export interface FusedWeatherReport {
   divergence_alerts: DivergenceAlert[];
   provider_statuses: ProviderRunStatus[];
   metar_observation: MetarObservation | null;
+  nowcast_assimilation?: NowcastAssimilationMeta | null;
   ensemble?: EnsembleSnapshot | null;
 }
 

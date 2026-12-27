@@ -1,0 +1,16 @@
+{
+  "name": "weather-wasm",
+  "type": "module",
+  "description": "WebAssembly bindings exposing AetherCast's pure Rust meteorological math engine to browsers",
+  "version": "4.2.0",
+  "files": [
+    "weather_wasm_bg.wasm",
+    "weather_wasm.js",
+    "weather_wasm.d.ts"
+  ],
+  "main": "weather_wasm.js",
+  "types": "weather_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

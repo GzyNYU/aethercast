@@ -76,3 +76,33 @@ pub fn wasm_cqr_interval_p90(
 pub fn wasm_isotonic_calibrate(probs: &[f64], labels: &[f64]) -> Vec<f64> {
     weather_math::isotonic_calibrate_probs(probs, labels)
 }
+
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn wasm_nowcast_nudge_delta(
+    obs_temp_c: f64,
+    fused_t0_c: f64,
+    obs_age_min: f64,
+    station_dist_km: f64,
+    station_elev_m: f64,
+    city_elev_m: f64,
+    lead_hours: f64,
+    tau_hours: f64,
+) -> f64 {
+    let elev_opt = if station_elev_m.is_finite() {
+        Some(station_elev_m)
+    } else {
+        None
+    };
+    let Some((_, applied_t0, _)) = weather_math::nowcast_nudge_params(
+        obs_temp_c,
+        fused_t0_c,
+        obs_age_min,
+        station_dist_km,
+        elev_opt,
+        city_elev_m,
+    ) else {
+        return 0.0;
+    };
+    weather_math::nowcast_nudge_at_lead(applied_t0, lead_hours, tau_hours)
+}

@@ -120,7 +120,7 @@ export const AboutModal: React.FC<Props> = ({ open, onClose }) => {
               className="w-12 h-12 rounded-2xl shadow-lg shadow-cyan-500/20 shrink-0"
             />
             <div>
-              <h3 className="text-lg font-bold leading-tight">AetherCast v4.0.0</h3>
+              <h3 className="text-lg font-bold leading-tight">AetherCast v4.1.0</h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 {runtimeLabel()} · MIT Open-Source Edition
               </p>

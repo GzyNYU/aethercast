@@ -1,6 +1,6 @@
 {
   "name": "weather-visualizer-v2",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": true,
   "description": "AetherCast / Weather Visualizer v2.0 — Multi-Source Meteorological Data Fusion, Backtesting & Cross-Platform Visualization Platform",
   "scripts": {

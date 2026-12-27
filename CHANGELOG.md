@@ -2,6 +2,18 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [4.1.0] — 2026-12-27
+
+### Added
+- **Interactive MCP App (SEP-1865)** — Self-contained `ui://aethercast/weather-card.html` (`@modelcontextprotocol/ext-apps`, 521 KB embedded in `aethercast-mcp`) rendering inline SVG multi-model spaghetti + P10–P90 CQR bands, quick city switcher (`app.callServerTool`), 6-waypoint route corridor risks, and Day 1→5 AI vs Physics backtest charts right inside AI conversations.
+- **Upper-Air Atmospheric Levels (`850 hPa` / `500 hPa`) & WebGL GPU Wind Shader** — Batched 5×5 viewport grid now supports `Surface`, `850 hPa`, and `500 hPa` geopotential height contours & velocity-colored WebGL GPU wind streamlines (`WindFieldCanvas.tsx` with automatic Canvas2D fallback).
+- **PAV Isotonic Precipitation Calibration & Wind MAE** — Added `isotonic_calibrate_probs` (Pool Adjacent Violators) to `weather-math` + `weather-wasm` (41 KB `.wasm`), 5-bin precipitation reliability curves, and wind MAE tracking inside `BacktestLabView`.
+- **Signed Android Release APK** — Added release keystore signing & `apksigner verify` in `release.yml` so Android APKs install directly on devices.
+- **10× Faster Native Multi-Arch Docker CI** — Replaced QEMU emulation (`40m`) with parallel native `ubuntu-latest` + `ubuntu-24.04-arm` digest builds merged via `docker buildx imagetools create`.
+- **SQLite `cqr_pad_c` Persistence & Live `Sat IR` Web Fix** — Persisted additive CQR floor padding into SQLite (`source_priors`) for exact backtest-to-realtime calibration parity, and enabled RainViewer infrared satellite clouds on the live GitHub Pages PWA.
+- **Modular Frontend Refactor & Mobile E2E Regression** — Extracted `WindFieldCanvas`, `SpatialFieldCanvas`, `MapPinCard`, `ProvidersTelemetryStrip`, `BacktestLeaderboardTable`, and `PackingAndRisksGrid`; upgraded `tests/e2e/smoke.mjs` with Desktop upper-air/route checks and `390×844` mobile overflow assertions.
+- **Open-Source Growth Assets** — Added `1280×640` `docs/assets/social-preview.png`, OG/Twitter meta tags, Live METAR `Δ vs Fused` benchmark column, and updated GitHub Topics + Discussions.
+
 ## [4.0.0] — 2026-12-27
 
 ### Added

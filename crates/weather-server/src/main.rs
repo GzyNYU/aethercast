@@ -267,7 +267,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let addr = SocketAddr::from((bind_ip, port));
-    tracing::info!("AetherCast Weather Server v4.0 listening on http://{}", addr);
+    tracing::info!("AetherCast Weather Server v4.1 listening on http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -275,7 +275,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn health() -> impl IntoResponse {
-    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "4.0.0" }))
+    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": "4.1.0" }))
 }
 
 async fn list_cities(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {
@@ -490,7 +490,7 @@ async fn test_webhook(
     };
     let msg = body
         .message
-        .unwrap_or_else(|| "AetherCast v4.0 test alert — Sentinel webhook is connected.".to_string());
+        .unwrap_or_else(|| "AetherCast v4.1 test alert — Sentinel webhook is connected.".to_string());
     let delivered = dispatch_notification(&e.client, &cfg, "AetherCast Test Alert", &msg).await?;
     Ok(Json(json!({ "ok": true, "delivered": delivered })))
 }

@@ -1,6 +1,6 @@
 # Global Multi-Model Weather Benchmark
 
-**Generated:** 2026-12-27 14:30 UTC · **Cities Evaluated:** 12/12 · **Window:** 7 days vs ERA5 Reanalysis Truth
+**Generated:** 2026-12-27 17:27 UTC · **Cities Evaluated:** 12/12 · **Window:** 7 days vs ERA5 Reanalysis Truth
 
 Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.yml`).
 
@@ -21,11 +21,11 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 | Model | Day 1 | Day 2 | Day 3 | Day 5 |
 | :--- | :---: | :---: | :---: | :---: |
-| Multi-Model Fusion | 0.558 | 0.669 | 0.785 | 0.998 |
-| ECMWF IFS | 1.085 | 1.186 | 1.314 | 1.625 |
-| ECMWF AIFS (AI) | 1.027 | 1.075 | 1.187 | 1.366 |
-| NOAA GFS | 1.160 | 1.304 | 1.432 | 1.716 |
-| DWD ICON | 0.993 | 1.100 | 1.198 | 1.507 |
+| Multi-Model Fusion | 0.562 | 0.671 | 0.786 | 1.001 |
+| ECMWF IFS | 1.087 | 1.188 | 1.317 | 1.627 |
+| ECMWF AIFS (AI) | 1.024 | 1.073 | 1.183 | 1.363 |
+| NOAA GFS | 1.163 | 1.303 | 1.431 | 1.715 |
+| DWD ICON | 0.996 | 1.104 | 1.201 | 1.510 |
 
 ## Per-City Results Across Climate Zones
 
@@ -46,12 +46,11 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 ## Live METAR Airport Ground-Truth Spot Check
 
-| City | ICAO Station | Observed Temp | Wind | Altimeter |
-| :--- | :---: | :---: | :---: | :---: |
-| London | `EGLC` | 11.0°C | 4.1 m/s | 1019 hPa |
-| Tokyo | `RJTT` | 4.0°C | 5.1 m/s | 1017 hPa |
-| Zurich | `LSZH` | 6.0°C | 3.6 m/s | 1023 hPa |
-| Sydney | `YSSY` | 22.0°C | 0.5 m/s | 1015 hPa |
-| Reykjavik | `BIRK` | 4.0°C | 6.7 m/s | 980 hPa |
-| Denver | `KBJC` | -5.0°C | 4.6 m/s | 1019 hPa |
-| Cairo | `HECA` | 20.0°C | 10.3 m/s | 1013 hPa |
+| City | ICAO Station | Observed METAR | AetherCast Fused | Δ vs METAR | Wind |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| New York | `KJRB` | 7.8°C | 5.6°C | -2.2°C | 2.1 m/s |
+| Tokyo | `RJTT` | 4.0°C | -0.4°C | -4.4°C | 5.1 m/s |
+| Zurich | `LSZH` | 5.0°C | 4.6°C | -0.4°C | 1.5 m/s |
+| Singapore | `WSSL` | 26.0°C | 23.7°C | -2.3°C | 0.5 m/s |
+| Sydney | `YSSY` | 22.0°C | 19.8°C | -2.2°C | 2.6 m/s |
+| Reykjavik | `BIRK` | 3.0°C | 3.5°C | +0.5°C | 8.2 m/s |

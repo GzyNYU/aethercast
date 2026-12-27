@@ -139,7 +139,7 @@ async function main() {
       { stdio: ['ignore', 'ignore', 'pipe'] }
     );
 
-    await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/version`, 15000);
+    await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/version`, 30000);
     const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
     const page = targets.find((t) => t.type === 'page') || targets[0];
     cdp = new CDPClient(page.webSocketDebuggerUrl);
@@ -183,10 +183,11 @@ async function main() {
 
     // 2. Navigate across primary tabs and assert each renders with 0 uncaught errors
     const views = [
+      { label: 'Radar', expectText: '850 hPa' },
       { label: 'Compare', expectText: 'Compare' },
       { label: 'Backtest Lab', expectText: 'Backtest' },
       { label: 'Trip Planner', expectText: 'Trip' },
-      { label: 'Telemetry', expectText: 'Telemetry' },
+      { label: 'Telemetry', expectText: 'Active Weather Sentinel' },
     ];
     for (const v of views) {
       const clicked = await cdp.eval(`(() => {
@@ -200,7 +201,38 @@ async function main() {
       await sleep(900);
       const ok = await cdp.eval(`document.body.innerText.includes(${JSON.stringify(v.expectText)}) && document.body.innerText.length > 200`);
       if (!ok) throw new Error(`View failed to render: ${v.label}`);
-      console.log(`[e2e] View "${v.label}" OK`);
+      if (v.label === 'Trip Planner') {
+        await cdp.eval(`(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Route'));
+          if (btn) btn.click();
+        })()`);
+        await sleep(300);
+      }
+      if (v.label === 'Radar') {
+        await cdp.eval(`(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.trim() === '500 hPa');
+          if (btn) btn.click();
+        })()`);
+        await sleep(300);
+      }
+      console.log(`[e2e] Desktop View "${v.label}" OK`);
+    }
+
+    // 3. Mobile responsive overflow check (390x844)
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    for (const v of ['cockpit', 'planner']) {
+      await cdp.send('Page.navigate', { url: `${SERVER_URL}/?city=city-london&view=${v}` });
+      await sleep(900);
+      const metrics = await cdp.eval(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })`);
+      if (metrics.sw > metrics.iw + 4) {
+        throw new Error(`Mobile horizontal overflow on ${v}: scrollWidth=${metrics.sw} > innerWidth=${metrics.iw}`);
+      }
+      console.log(`[e2e] Mobile 390x844 "${v}" OK (${metrics.sw}/${metrics.iw})`);
     }
 
     if (cdp.errors.length > 0) {

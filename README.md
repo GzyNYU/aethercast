@@ -2,9 +2,9 @@
 
 <img src="docs/assets/icon.png" alt="AetherCast Logo" width="96" />
 
-# AetherCast · v4.0
+# AetherCast · v4.1
 
-**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, lead-time AI/physics weighting, hybrid CQR calibration, 51-member ENS, global alerts, CLI & MCP v2.**
+**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, lead-time AI/physics weighting, hybrid CQR & PAV calibration, 850/500 hPa WebGL wind, signed Android APK, CLI & interactive MCP App.**
 
 ![CI](https://github.com/GzyNYU/aethercast/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/GzyNYU/aethercast?color=10b981)
@@ -20,7 +20,7 @@
 ---
 
 <p align="center">
-  <img src="docs/assets/aethercast-demo.gif" alt="AetherCast v4.0 Interactive Walkthrough" width="100%" />
+  <img src="docs/assets/social-preview.png" alt="AetherCast v4.1 Social Preview & 12-City Benchmark" width="100%" />
 </p>
 
 ## Global 12-City Benchmark (v4.0 · 7-Day ERA5 Reanalysis · 12/12 Wins vs v1)
@@ -45,7 +45,15 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 
 ---
 
-## What's New in v4.0
+## What's New in v4.1
+
+- **Interactive MCP App (SEP-1865)** — `aethercast-mcp` now serves `ui://aethercast/weather-card.html` (`text/html;profile=mcp-app`) rendering inline SVG spaghetti curves, route corridor risk cards, and backtest leaderboards inside MCP clients.
+- **Upper-Air `850 hPa` / `500 hPa` & WebGL GPU Wind Shader** — Switch atmospheric levels on the radar map with geopotential height contours and velocity-colored WebGL wind streamlines.
+- **PAV Isotonic Precipitation Calibration & Wind MAE** — Added monotone probability calibration in `weather-math` / `weather-wasm` (41 KB `.wasm`), 5-bin reliability pills, and wind speed MAE verification.
+- **Signed Android APK + Native Multi-Arch Docker CI** — CI now signs & verifies `AetherCast_v4.1.0_android_arm64.apk` and builds `amd64`/`arm64` GHCR images natively in parallel.
+- **Live `Sat IR` PWA Fix, Persisted CQR Padding & Mobile E2E** — Fixed RainViewer infrared clouds in `docs/demo/`, persisted `cqr_pad_c` in SQLite, extracted modular UI components, and added `390×844` mobile overflow E2E checks.
+
+## Highlights from v4.0
 
 1. **Shared Rust → WebAssembly Math Engine (`weather-math` + `weather-wasm`)** — Zero-I/O pure Rust crate shared identically across Desktop, CLI, MCP, Mobile, and the **33 KB** browser `.wasm` bundle running inside the live PWA.
 2. **Lead-Time Aware Fusion & Hybrid CQR Calibration** — Dynamically tilts weights from physical NWP (Day 1) to `ECMWF AIFS` (Day 2–5), pairs sharper causal Hedge (`η=2.6`) with multiplicative + additive CQR interval calibration.

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aethercast-v4.0-static';
+const CACHE_NAME = 'aethercast-v4.1-static';
 const SHELL_ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {

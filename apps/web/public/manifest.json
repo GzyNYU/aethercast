@@ -1,5 +1,5 @@
 {
-  "name": "AetherCast — Weather Visualizer v4.0",
+  "name": "AetherCast — Weather Visualizer v4.1",
   "short_name": "AetherCast",
   "description": "Open-source multi-source meteorological data fusion, Rust/WASM engine, ERA5 backtesting & interactive radar",
   "start_url": "./",

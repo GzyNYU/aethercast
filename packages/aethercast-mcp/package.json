@@ -1,5 +1,5 @@
 {
-  "name": "@gzynyu/aethercast-mcp",
+  "name": "aethercast-mcp",
   "version": "4.2.0",
   "description": "Zero-install SHA-256-verified launcher for the AetherCast MCP Server — interactive SEP-1865 MCP App cards, 9-source weather fusion (incl. regional HRRR/AROME/UKMO), METAR nowcast assimilation, 51-member ECMWF ENS, ERA5 backtesting & OSRM route weather.",
   "license": "MIT",

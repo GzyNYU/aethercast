@@ -50,7 +50,7 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 - **0–6h METAR Nowcast Bias Assimilation** — Shared pure-math residual nudging (`weather-math` + 42 KB `weather-wasm`) with Haversine distance & staleness gating (`<= 45 km`, `<= 95 min`), lapse-rate elevation alignment, `±6°C` outlier clamp, exponential decay (`τ = 3.5h`, zero by `h = 8`), and strict quantile ordering. Transparently surfaced in `MetarTruthCard` with pre-assimilation comparison.
 - **Independent Out-of-Sample Airport METAR Verification** — New `aethercast verify-capture` / `verify-score` commands and twice-daily [`.github/workflows/verify-metar.yml`](.github/workflows/verify-metar.yml) scoring `+6h / +12h / +24h / +48h` forecasts against **real airport thermometers** (zero ERA5 dependency) directly inside [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 - **Auto-Enabled High-Res Regional NWP (Zero-Key)** — Automatically folds **NOAA HRRR (3 km, CONUS)**, **Météo-France AROME HD (2 km, Western/Central Europe)**, and **UK Met Office (UK/North Sea)** into the Open-Meteo batch request with Day-1 boosted lead-time weights and GFS/HRRR collinearity discounting.
-- **Hardened `@gzynyu/aethercast-mcp` (`npx`) Launcher** — Added Intel Mac (`darwin/x64`) support and mandatory SHA-256 verification against GitHub Release `SHA256SUMS.txt` before extracting binaries.
+- **Hardened `aethercast-mcp` (`npx`) Launcher** — Added Intel Mac (`darwin/x64`) support and mandatory SHA-256 verification against GitHub Release `SHA256SUMS.txt` before extracting binaries.
 
 ## Highlights from v4.1
 
@@ -67,7 +67,7 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 3. **Global Severe Alerts + METAR Model Leaderboard** — Zero-key **NOAA/NWS (US)**, **MeteoAlarm Atom (24 EU countries)**, and **JMA (Japan)** advisories, plus expandable live **Per-Model vs. Airport METAR** ranking in the Cockpit.
 4. **RainViewer Infrared Satellite Clouds** — Toggle `Sat IR` cloud layers alongside Live Radar, 2D wind streamlines, pressure isobars (`H`/`L`), and thermal overlays.
 5. **Active Weather Sentinel (Webhook / Discord / Telegram / `ntfy.sh`)** — Built into `aethercast watch`, `weather-server` background patrol (`POST /api/alerts/test-webhook`), and Settings UI.
-6. **MCP Server v2 (`stdio` + Streamable HTTP) & `npx` Wrapper** — Adds `resources` (`weather://benchmarks/latest`, `weather://methodology`), `prompts` (`daily_weather_briefing`, `commute_hazard_check`, `model_accuracy_audit`), `--http` mode, `@gzynyu/aethercast-mcp`, `server.json`, and `smithery.yaml`.
+6. **MCP Server v2 (`stdio` + Streamable HTTP) & `npx` Wrapper** — Adds `resources` (`weather://benchmarks/latest`, `weather://methodology`), `prompts` (`daily_weather_briefing`, `commute_hazard_check`, `model_accuracy_audit`), `--http` mode, `aethercast-mcp`, `server.json`, and `smithery.yaml`.
 7. **Multi-Arch Docker (GHCR), Subpath-Safe Offline PWA, Android CI & iOS WidgetKit Blueprint** — `ghcr.io/gzynyu/aethercast:latest` (`amd64` + `arm64`), offline Service Worker for `/demo/`, automated Android APK CI job, and SwiftUI [`AetherCastWidget.swift`](apps/desktop/src-tauri/gen/apple/WidgetBlueprint/AetherCastWidget.swift).
 
 ---
@@ -115,7 +115,7 @@ aethercast benchmark --days 7 --out docs/BENCHMARKS.md
   "mcpServers": {
     "aethercast": {
       "command": "npx",
-      "args": ["-y", "@gzynyu/aethercast-mcp"]
+      "args": ["-y", "aethercast-mcp"]
     }
   }
 }

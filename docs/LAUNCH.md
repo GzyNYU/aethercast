@@ -26,7 +26,7 @@ Ready-to-publish drafts referencing verified **v4.2.0** benchmark and live METAR
 > Zero install:
 > - Live PWA Web App (42 KB Rust/WASM engine running in browser): https://gzynyu.github.io/aethercast/demo/
 > - Benchmarks & live METAR checks: https://github.com/GzyNYU/aethercast/blob/main/docs/BENCHMARKS.md
-> - Desktop (macOS/Windows/Linux), signed Android APK, multi-arch Docker (`ghcr.io/gzynyu/aethercast`), CLI (`aethercast watch`), and interactive **SEP-1865 MCP App** (`npx -y @gzynyu/aethercast-mcp`, SHA-256 verified)
+> - Desktop (macOS/Windows/Linux), signed Android APK, multi-arch Docker (`ghcr.io/gzynyu/aethercast`), CLI (`aethercast watch`), and interactive **SEP-1865 MCP App** (`npx -y aethercast-mcp`, SHA-256 verified)
 >
 > Would love feedback on the assimilation math, independent METAR scoring, or regional model selection!
 
@@ -71,7 +71,7 @@ Snippet:
   "mcpServers": {
     "aethercast": {
       "command": "npx",
-      "args": ["-y", "@gzynyu/aethercast-mcp"]
+      "args": ["-y", "aethercast-mcp"]
     }
   }
 }
@@ -93,7 +93,7 @@ Try zero-install: https://gzynyu.github.io/aethercast/demo/
 2/ What's new in v4.2:
 • Auto-enabled high-res regional NWP (NOAA HRRR 3km, AROME 2km, UKMO) — still zero API keys
 • Twice-daily out-of-sample airport METAR verification (`verify-capture` / `verify-score`) so we aren't just grading against ERA5
-• SHA-256 verified `npx @gzynyu/aethercast-mcp` launcher with Intel Mac support
+• SHA-256 verified `npx aethercast-mcp` launcher with Intel Mac support
 
 3/ Runs everywhere:
 • macOS / Windows / Linux + signed Android APK (Obtainium ready)

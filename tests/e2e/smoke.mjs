@@ -152,12 +152,12 @@ async function main() {
       mobile: false,
     });
 
-    await cdp.send('Page.navigate', { url: SERVER_URL });
-    await sleep(600);
-    await cdp.eval(`localStorage.setItem('aethercast-v2-prefs', JSON.stringify({
-      state: { unit: 'metric', lang: 'en', theme: 'dark', experienceMode: 'pro', activeCityId: 'city-london' },
-      version: 0
-    }));`);
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `localStorage.setItem('aethercast-v2-prefs', JSON.stringify({
+        state: { unit: 'metric', lang: 'en', theme: 'dark', experienceMode: 'pro', activeCityId: 'city-london' },
+        version: 0
+      }));`,
+    });
 
     // 1. Check Cockpit view renders cleanly
     await cdp.send('Page.navigate', { url: `${SERVER_URL}/?city=city-london&view=cockpit` });
@@ -198,9 +198,16 @@ async function main() {
         return true;
       })()`);
       if (!clicked) throw new Error(`Sidebar button not found: ${v.label}`);
-      await sleep(900);
-      const ok = await cdp.eval(`document.body.innerText.includes(${JSON.stringify(v.expectText)}) && document.body.innerText.length > 200`);
-      if (!ok) throw new Error(`View failed to render: ${v.label}`);
+      let ok = false;
+      for (let i = 0; i < 40; i++) {
+        ok = await cdp.eval(`document.body.innerText.includes(${JSON.stringify(v.expectText)}) && document.body.innerText.length > 200`);
+        if (ok) break;
+        await sleep(250);
+      }
+      if (!ok) {
+        const snap = await cdp.eval(`document.body.innerText.slice(0, 300)`).catch(() => '');
+        throw new Error(`View failed to render: ${v.label}\nText: ${snap}`);
+      }
       if (v.label === 'Trip Planner') {
         await cdp.eval(`(() => {
           const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Route'));

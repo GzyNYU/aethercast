@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -20,7 +20,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Inter", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
       color: var(--text);
       background:
         radial-gradient(1100px 600px at 78% -10%, rgba(56, 189, 248, 0.20), transparent 60%),
@@ -46,7 +46,9 @@
     .btn-ghost { background: var(--card); color: var(--text); border: 1px solid var(--border); }
     .phone { display: flex; justify-content: center; }
     .phone img { width: 270px; border-radius: 36px; border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 28px 60px -18px rgba(0, 0, 0, 0.75); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 56px; }
+    .desktop-preview { margin-top: 40px; padding: 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--border); }
+    .desktop-preview img { width: 100%; display: block; border-radius: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 40px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; }
     .card h3 { margin: 0 0 8px; font-size: 16px; }
     .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
@@ -68,9 +70,9 @@
         <span>AetherCast <small style="color:var(--muted);font-weight:500;">v2.3</small></span>
       </a>
       <div class="nav-links">
-        <a href="index.html">Home / 首页</a>
-        <a href="privacy.html">Privacy / 隐私政策</a>
-        <a href="support.html">Support / 支持</a>
+        <a href="index.html">Home</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="support.html">Support</a>
         <a href="https://github.com/GzyNYU/aethercast" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </nav>
@@ -78,42 +80,46 @@
     <section class="hero">
       <div>
         <span class="badge">MIT Open-Source · Zero-Key · Local-First</span>
-        <h1>白盒多源气象融合<br />与 AI 大模型同台回测</h1>
+        <h1>White-Box Multi-Source Weather Fusion &amp; AI Model Backtesting</h1>
         <p class="lead">
           AetherCast combines <strong>7 zero-key global weather sources</strong> (6 physical NWP models + <strong>ECMWF AIFS</strong> <span class="tag-ai">AI</span>) inside a native Rust engine with P10–P90 confidence bands, ERA5 causal backtesting, and deterministic trip planning — across macOS, iOS, and Web.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/GzyNYU/aethercast/releases/latest" target="_blank" rel="noopener noreferrer">Download macOS DMG</a>
-          <a class="btn btn-ghost" href="#features">Explore Features / 核心特性</a>
-          <a class="btn btn-ghost" href="privacy.html">Privacy First / 隐私承诺</a>
+          <a class="btn btn-ghost" href="#features">Explore Features</a>
+          <a class="btn btn-ghost" href="privacy.html">Privacy First</a>
         </div>
       </div>
       <div class="phone">
-        <img src="assets/ios-cockpit.png" alt="AetherCast iOS Cockpit" />
+        <img src="assets/ios-cockpit.png" alt="AetherCast Mobile Simple Mode" />
       </div>
+    </section>
+
+    <section class="desktop-preview">
+      <img src="assets/desktop-cockpit.png" alt="AetherCast Desktop Pro Mode — Multi-Source Spaghetti & Confidence Ribbon" />
     </section>
 
     <section id="features" class="grid">
       <div class="card">
-        <h3>7 源白盒融合 · 7-Source Fusion</h3>
-        <p>ECMWF IFS, ECMWF AIFS <span class="tag-ai">AI</span>, NOAA GFS, DWD ICON, JMA, CMC GEM & MET Norway — with Huber M-estimation, MAD outlier rejection & P10–P90 ribbons.</p>
+        <h3>7-Source Fusion</h3>
+        <p>ECMWF IFS, ECMWF AIFS <span class="tag-ai">AI</span>, NOAA GFS, DWD ICON, JMA, CMC GEM &amp; MET Norway — with Huber M-estimation, MAD outlier rejection &amp; P10–P90 ribbons.</p>
       </div>
       <div class="card">
-        <h3>简洁 / Pro 双视角 · Dual Mode</h3>
-        <p>Simple mode translates uncertainty into plain-language guidance. One click into Pro unlocks N<sub>eff</sub>, v1 raw median baselines, 24h harmonics & METAR deltas.</p>
+        <h3>Simple / Pro Dual Mode</h3>
+        <p>Simple mode translates uncertainty into plain-language guidance. One click into Pro unlocks N<sub>eff</sub>, v1 raw median baselines, 24h harmonics &amp; METAR deltas.</p>
       </div>
       <div class="card">
-        <h3>ERA5 因果回测 · Backtest Lab</h3>
-        <p>Walk-forward verification against ERA5 reanalysis truth computing MAE, RMSE, CRPS, Brier & 24-hour diurnal bias heatmaps — persisted locally to SQLite.</p>
+        <h3>ERA5 Backtest Lab</h3>
+        <p>Walk-forward verification against ERA5 reanalysis truth computing MAE, RMSE, CRPS, Brier &amp; 24-hour diurnal bias heatmaps — persisted locally to SQLite.</p>
       </div>
       <div class="card">
-        <h3>出行决策台 · Trip Planner</h3>
-        <p>Ad-hoc global place search across 7 days and 6 activity profiles with 4-factor scoring, attire checklists, divergence alerts & one-tap brief sharing.</p>
+        <h3>Deterministic Trip Planner</h3>
+        <p>Ad-hoc global place search across 7 days and 6 activity profiles with 4-factor scoring, attire checklists, divergence alerts &amp; one-tap brief sharing.</p>
       </div>
     </section>
 
     <section class="card" style="margin-top:24px;overflow-x:auto;">
-      <h3>实测回测榜（北京 · 5 天 ERA5 真值 / Beijing 5-Day Benchmark）</h3>
+      <h3>Beijing 5-Day ERA5 Reanalysis Benchmark</h3>
       <table>
         <thead>
           <tr><th>Model / Strategy</th><th>MAE (°C)</th><th>CRPS</th><th>Weight</th></tr>
@@ -131,7 +137,7 @@
 
     <footer>
       <span>© 2026 AetherCast Contributors · MIT License</span>
-      <span><a href="privacy.html">Privacy Policy</a> · <a href="support.html">Support &amp; Attributions</a></span>
+      <span><a href="privacy.html">Privacy Policy</a> · <a href="support.html">Support &amp; Attributions</a> · <a href="https://github.com/GzyNYU/aethercast" target="_blank" rel="noopener noreferrer">GitHub</a></span>
     </footer>
   </div>
 </body>

@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Support &amp; Attributions · 技术支持 — AetherCast</title>
+  <title>Support &amp; Attributions — AetherCast</title>
   <link rel="icon" href="assets/icon.png" type="image/png" />
   <style>
     :root { --bg: #050a14; --card: rgba(15, 23, 42, 0.72); --border: rgba(148, 163, 184, 0.16); --text: #f1f5f9; --muted: #94a3b8; --sky: #38bdf8; }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif; color: var(--text); background: var(--bg); line-height: 1.7; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; color: var(--text); background: var(--bg); line-height: 1.7; }
     .wrap { max-width: 820px; margin: 0 auto; padding: 32px 20px 64px; }
     nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 32px; flex-wrap: wrap; gap: 12px; }
     nav a { color: var(--muted); text-decoration: none; font-size: 14px; margin-left: 16px; }
@@ -20,6 +20,7 @@
     h2 { font-size: 18px; margin: 22px 0 8px; color: var(--sky); }
     p, li { font-size: 14.5px; color: #cbd5e1; }
     code { background: rgba(148, 163, 184, 0.15); padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+    a { color: var(--sky); }
   </style>
 </head>
 <body>
@@ -27,23 +28,24 @@
     <nav>
       <a class="brand" href="index.html"><img src="assets/icon.png" alt="AetherCast" /><span>AetherCast</span></a>
       <div>
-        <a href="index.html">Home / 首页</a>
-        <a href="privacy.html">Privacy / 隐私政策</a>
-        <a href="support.html">Support / 支持</a>
+        <a href="index.html">Home</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="support.html">Support</a>
+        <a href="https://github.com/GzyNYU/aethercast" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </nav>
 
     <div class="card">
-      <h1>技术支持与数据致谢 / Support &amp; Attributions</h1>
+      <h1>Support &amp; Attributions</h1>
 
-      <h2>常见问题 / FAQ</h2>
+      <h2>FAQ</h2>
       <ul>
-        <li><strong>macOS 提示“无法验证开发者”？</strong><br />由于免费开源版本暂未购买 Apple Developer ID 公证证书，首次打开请在应用上<strong>右键 → 打开</strong>，或在终端执行：<code>xattr -dr com.apple.quarantine /Applications/AetherCast.app</code>。</li>
-        <li><strong>如何查看各模型原始读数与 AI 模式（ECMWF AIFS）？</strong><br />点击顶栏（移动端在「更多」面板）切换为 <strong>Pro</strong> 模式，或直接点击任意小时卡片打开透明审计抽屉。</li>
-        <li><strong>遇到 Bug 或建议？</strong><br />欢迎在项目 GitHub 仓库提交 Issue，并附上应用版本（v2.3.0）、平台（macOS / iOS / Web）及复现步骤。</li>
+        <li><strong>macOS says AetherCast cannot be verified / is from an unidentified developer?</strong><br />Because the free open-source build is not yet signed with an Apple Developer ID notarization certificate, right-click the app and choose <strong>Open</strong> on first launch, or run: <code>xattr -dr com.apple.quarantine /Applications/AetherCast.app</code></li>
+        <li><strong>How do I view individual model readings and the AI model (ECMWF AIFS)?</strong><br />Toggle <strong>Pro</strong> mode in the top bar (or inside the "More" sheet on mobile), or click any hourly card to open the transparent source audit drawer.</li>
+        <li><strong>Found a bug or have a feature request?</strong><br />Please open an issue on <a href="https://github.com/GzyNYU/aethercast/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with your app version (v2.3.0), platform (macOS / iOS / Web), and steps to reproduce.</li>
       </ul>
 
-      <h2>数据源版权致谢 / Data Source Attributions</h2>
+      <h2>Data Source Attributions</h2>
       <ul>
         <li><strong>Open-Meteo</strong> (CC-BY 4.0, free non-commercial tier): ECMWF IFS, ECMWF AIFS (AI), NOAA GFS, DWD ICON, JMA GSM/MSM, CMC GEM, ERA5 Archive, Air Quality, Pollen, Geocoding &amp; Elevation.</li>
         <li><strong>MET Norway</strong> (CC-BY 4.0): Locationforecast 2.0 with conditional 304 caching.</li>

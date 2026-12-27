@@ -7,12 +7,13 @@
 **Open-source, local-first multi-source weather fusion, AI vs. physics backtesting & deterministic trip planning.**  
 **开源、本地优先、白盒可审计的多源气象融合、AI 气象大模型同台回测与出行决策平台。**
 
+![CI](https://github.com/GzyNYU/aethercast/actions/workflows/ci.yml/badge.svg)
+![Release](https://img.shields.io/github/v/release/GzyNYU/aethercast?color=10b981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8.svg)
-![Version](https://img.shields.io/badge/version-v2.3.0-10b981.svg)
 ![Stack](https://img.shields.io/badge/Rust%20%2B%20Tauri%20v2-React%2019-8b5cf6.svg)
 ![Zero-Key](https://img.shields.io/badge/Sources-7%20Zero--Key%20(incl.%20AI)-ec4899.svg)
 
-[官网预览 / Pages](docs/index.html) · [隐私政策 / Privacy](docs/privacy.html) · [支持与致谢 / Support](docs/support.html)
+[下载 macOS (.dmg) / Download](https://github.com/GzyNYU/aethercast/releases/latest) · [官网 / Pages](https://gzynyu.github.io/aethercast/) · [隐私政策 / Privacy](https://gzynyu.github.io/aethercast/privacy.html) · [支持与致谢 / Support](https://gzynyu.github.io/aethercast/support.html)
 
 </div>
 

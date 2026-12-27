@@ -16,8 +16,23 @@ export function isNativeMobile(): boolean {
   return isTauri() && isMobileUA();
 }
 
+export function isMacOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (isMobileUA()) return false;
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  return /Mac/i.test(platform) || /Macintosh|Mac OS X/i.test(ua);
+}
+
+export function isWindows(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  return /Win/i.test(platform) || /Windows/i.test(ua);
+}
+
 export function isMacDesktopShell(): boolean {
-  return isTauri() && !isMobileUA();
+  return isTauri() && !isMobileUA() && isMacOS();
 }
 
 export function runtimeKind(): RuntimeKind {
@@ -30,6 +45,8 @@ export function runtimeKind(): RuntimeKind {
 export function runtimeLabel(): string {
   switch (runtimeKind()) {
     case 'desktop':
+      if (isMacOS()) return 'macOS';
+      if (isWindows()) return 'Windows';
       return 'Desktop';
     case 'ios':
       return 'iOS';

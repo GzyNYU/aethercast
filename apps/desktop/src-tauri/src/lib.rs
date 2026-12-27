@@ -284,13 +284,23 @@ fn init_engine(app: &tauri::App) -> Result<WeatherEngine, Box<dyn std::error::Er
 
 #[cfg(desktop)]
 fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> tauri::Result<()> {
-    // Register Cmd+Shift+W (macOS) / Ctrl+Shift+W global summon shortcut
-    let summon_shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyW);
+    // Register Cmd+Shift+W (macOS) / Ctrl+Shift+W (Windows/Linux) global summon shortcut
+    #[cfg(target_os = "macos")]
+    let (summon_mods, show_label) = (
+        Modifiers::SUPER | Modifiers::SHIFT,
+        "Show / Hide AetherCast (⌘⇧W)",
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (summon_mods, show_label) = (
+        Modifiers::CONTROL | Modifiers::SHIFT,
+        "Show / Hide AetherCast (Ctrl+Shift+W)",
+    );
+    let summon_shortcut = Shortcut::new(Some(summon_mods), Code::KeyW);
     let _ = app.global_shortcut().register(summon_shortcut);
 
-    let show_item = MenuItem::with_id(app, "show", "打开 / 隐藏 AetherCast (⌘⇧W)", true, None::<&str>)?;
-    let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新融合预报", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "退出 AetherCast", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", show_label, true, None::<&str>)?;
+    let refresh_item = MenuItem::with_id(app, "refresh", "Refresh Forecast Now", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit AetherCast", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
 
     let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
@@ -300,6 +310,7 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
@@ -321,6 +332,7 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
             {
                 let app = tray.app_handle();
                 if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
@@ -371,9 +383,11 @@ pub fn run() {
                 if event.state == ShortcutState::Pressed {
                     if let Some(w) = app.get_webview_window("main") {
                         let visible = w.is_visible().unwrap_or(false);
-                        if visible && w.is_focused().unwrap_or(false) {
+                        let minimized = w.is_minimized().unwrap_or(false);
+                        if visible && !minimized && w.is_focused().unwrap_or(false) {
                             let _ = w.hide();
                         } else {
+                            let _ = w.unminimize();
                             let _ = w.show();
                             let _ = w.set_focus();
                         }

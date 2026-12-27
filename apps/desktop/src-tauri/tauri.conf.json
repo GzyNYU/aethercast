@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AetherCast",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "identifier": "com.aethercast.weathervisualizer",
   "build": {
     "beforeDevCommand": "npm --prefix ../web run dev",
@@ -30,17 +30,26 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": "all",
     "category": "Weather",
-    "shortDescription": "多源气象融合与出行决策",
+    "shortDescription": "Multi-Source Weather Fusion & Trip Intelligence",
     "copyright": "© 2026 AetherCast",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.png",
-      "icons/icon.icns"
+      "icons/icon.icns",
+      "icons/icon.ico"
     ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-",

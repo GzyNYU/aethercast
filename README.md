@@ -11,8 +11,9 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8.svg)
 ![Stack](https://img.shields.io/badge/Rust%20%2B%20Tauri%20v2-React%2019-8b5cf6.svg)
 ![Zero-Key](https://img.shields.io/badge/Sources-7%20Zero--Key%20(incl.%20AI)-ec4899.svg)
+![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20x64%20%7C%20iOS%20%7C%20Web-0ea5e9.svg)
 
-[Download macOS (.dmg)](https://github.com/GzyNYU/aethercast/releases/latest) · [Website](https://gzynyu.github.io/aethercast/) · [Privacy Policy](https://gzynyu.github.io/aethercast/privacy.html) · [Support & Attributions](https://gzynyu.github.io/aethercast/support.html)
+[Download (macOS & Windows)](https://github.com/GzyNYU/aethercast/releases/latest) · [Website](https://gzynyu.github.io/aethercast/) · [Privacy Policy](https://gzynyu.github.io/aethercast/privacy.html) · [Support & Attributions](https://gzynyu.github.io/aethercast/support.html)
 
 </div>
 
@@ -32,7 +33,7 @@
 - **AI vs. physics backtesting** — One-click causal walk-forward verification against **ERA5 reanalysis truth** (`MAE / RMSE / CRPS / Brier / 24h diurnal bias heatmap`), automatically updating local weights and 24h Fourier debiasing priors in SQLite.
 - **Simple / Pro dual experience** — Default **Simple** mode surfaces plain-language reliability badges and attire/trip tips; one click into **Pro** reveals `N_eff`, raw v1 median baselines, 7 individual spaghetti curves, and METAR airport ground-station deltas.
 - **Deterministic trip & activity planner** — Search any global place ad-hoc (no need to save it first), evaluate the next 7 days across 6 activity profiles, and share/copy a crisp trip brief.
-- **Cross-platform & local-first** — Single Rust + React 19 codebase targeting **macOS (Apple Silicon)**, **iOS**, **Web/PWA (Axum + SSE)**, and future **Android**. Strict privacy (`PrivacyInfo.xcprivacy`), zero accounts, zero tracking.
+- **Cross-platform & local-first** — Single Rust + React 19 codebase targeting **macOS (Apple Silicon)**, **Windows (x86_64)**, **iOS**, **Web/PWA (Axum + SSE)**, and future **Android**. Strict privacy (`PrivacyInfo.xcprivacy`), zero accounts, zero tracking.
 
 ---
 
@@ -60,12 +61,19 @@ flowchart LR
     C --> D["Stage 2: 24h Fourier Debiasing<br/>Collinearity Discount + Huber M-Est"]
     D --> E["Stage 3: Vector Wind (u,v)<br/>Hazard Preservation + P10–P90"]
     E --> F["Stage 4: ERA5 Causal Backtest<br/>Hedge Weights + Conformal α"]
-    F --> G["macOS · iOS · Android · Web/PWA<br/>SQLite Offline Cache"]
+    F --> G["macOS · Windows x64 · iOS · Android · Web<br/>SQLite Offline Cache"]
 ```
 
 ---
 
 ## Quick Start
+
+### Windows x86_64 (Desktop)
+Download either `AetherCast_<ver>_x64-setup.exe` (NSIS, recommended) or `AetherCast_<ver>_x64_en-US.msi` from [GitHub Releases](https://github.com/GzyNYU/aethercast/releases/latest).
+- Uses the built-in **Microsoft Edge WebView2** runtime on Windows 10/11 (automatically bootstrapped if missing).
+- Press **`Ctrl+Shift+W`** globally to summon/hide AetherCast, or **`Ctrl+K`** to search cities.
+
+> **Unsigned app note:** If Windows SmartScreen warns on first launch, click **More info → Run anyway**.
 
 ### macOS Apple Silicon (Desktop)
 Download the latest prebuilt `.dmg` from [GitHub Releases](https://github.com/GzyNYU/aethercast/releases/latest), or build from source:
@@ -95,9 +103,9 @@ npm run dev:server
 ```
 
 ### Automated Release (GitHub Actions)
-Push a version tag to build `AetherCast_<ver>_aarch64.dmg` + `SHA256SUMS.txt` and publish a GitHub Release via [`.github/workflows/release.yml`](.github/workflows/release.yml):
+Push a version tag to build **Windows x64** (`*-setup.exe` + `*.msi`) and **macOS Apple Silicon** (`*.dmg`) installers plus `SHA256SUMS.txt` via [`.github/workflows/release.yml`](.github/workflows/release.yml):
 ```bash
-git tag v2.3.0 && git push origin v2.3.0
+git tag v2.3.1 && git push origin v2.3.1
 ```
 
 ### Verification Suite

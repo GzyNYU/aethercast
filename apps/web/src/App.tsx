@@ -5,7 +5,7 @@ import { MobileCitiesSheet } from './components/MobileCitiesSheet';
 import { Sidebar } from './components/Sidebar';
 import { SourceAuditDrawer } from './components/SourceAuditDrawer';
 import { usePullToRefresh } from './lib/gestures';
-import { isMacDesktopShell, isTouchDevice } from './lib/platform';
+import { isMacDesktopShell, isMacOS, isTouchDevice } from './lib/platform';
 import type { UnitSystem } from './lib/types';
 import { cityDisplayName } from './lib/units';
 import { useWeatherStore } from './store/useWeatherStore';
@@ -146,7 +146,7 @@ export const App: React.FC = () => {
                 </span>
               </span>
               <kbd className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-800/70 text-slate-400 font-mono">
-                ⌘K
+                {isMacOS() ? '⌘K' : 'Ctrl+K'}
               </kbd>
             </button>
           </div>

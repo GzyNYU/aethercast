@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: GzyNYU.AetherCast
-PackageVersion: 3.0.0
+PackageVersion: 4.0.0
 PackageLocale: en-US
 Publisher: GzyNYU
 PublisherUrl: https://github.com/GzyNYU
@@ -9,16 +9,17 @@ PackageName: AetherCast
 PackageUrl: https://gzynyu.github.io/aethercast/
 License: MIT
 LicenseUrl: https://github.com/GzyNYU/aethercast/blob/main/LICENSE
-ShortDescription: Open-source multi-source weather fusion (6 NWP + ECMWF AIFS AI + 51-member ENS), 2D wind/isobars, route weather, CLI & MCP server.
+ShortDescription: Open-source Rust/WASM multi-source weather fusion, CQR calibration, 51-member ENS, global alerts, CLI & MCP v2 server.
 Tags:
   - weather
   - forecast
   - ecmwf
   - mcp
   - cli
+  - wasm
   - open-source
   - rust
   - tauri
-ReleaseNotesUrl: https://github.com/GzyNYU/aethercast/releases/tag/v3.0.0
+ReleaseNotesUrl: https://github.com/GzyNYU/aethercast/releases/tag/v4.0.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

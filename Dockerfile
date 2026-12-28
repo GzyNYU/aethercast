@@ -18,7 +18,7 @@ RUN sed -i '/apps\/desktop\/src-tauri/d; /crates\/weather-wasm/d' Cargo.toml && 
 
 FROM debian:bookworm-slim AS runtime
 WORKDIR /app
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y ca-certificates fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY --from=rust-builder /app/target/release/weather-server /usr/local/bin/weather-server
 COPY --from=rust-builder /app/target/release/aethercast /usr/local/bin/aethercast
 COPY --from=rust-builder /app/target/release/aethercast-mcp /usr/local/bin/aethercast-mcp

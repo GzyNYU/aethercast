@@ -246,6 +246,7 @@ mod tests {
             metar_observation: None,
             nowcast_assimilation: None,
             ensemble: None,
+            precip_nowcast: None,
         }
     }
 

@@ -145,11 +145,33 @@ fn tools_schema() -> Value {
             },
             {
                 "name": "get_pro_atmosphere",
-                "description": "Vertical atmospheric sounding (1000-300 hPa), 0C freezing level, LCL cloud base, CAPE, aviation flight category (VFR/MVFR/IFR/LIFR), stargazing score & marine swell/waves.",
+                "description": "Vertical atmospheric sounding (1000-300 hPa), 0C freezing level, LCL cloud base, CAPE, aviation flight category (VFR/MVFR/IFR/LIFR), stargazing score, NOAA SWPC aurora Kp & marine swell/waves.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "query": { "type": "string", "description": "City or coastal location" }
+                    },
+                    "required": ["query"]
+                }
+            },
+            {
+                "name": "find_best_weather_window",
+                "description": "Scan up to 7 days of multi-model consensus forecasts to rank the top 3 optimal non-overlapping outdoor weather windows for hiking, cycling, running, stargazing, photography, sailing, drone_flight, or outdoor_dining.",
+                "_meta": {
+                    "ui": { "resourceUri": UI_CARD_URI },
+                    "ui/resourceUri": UI_CARD_URI
+                },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "City or place name" },
+                        "activity": {
+                            "type": "string",
+                            "enum": ["hiking", "cycling", "running", "stargazing", "photography", "sailing", "drone_flight", "outdoor_dining"],
+                            "default": "hiking"
+                        },
+                        "duration_hours": { "type": "integer", "minimum": 1, "maximum": 8, "default": 3 },
+                        "days": { "type": "integer", "minimum": 1, "maximum": 7, "default": 5 }
                     },
                     "required": ["query"]
                 }
@@ -467,6 +489,35 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
             let pro = engine.get_pro_atmosphere_for_city(&city).await?;
             Ok(serde_json::to_value(pro)?)
         }
+        "find_best_weather_window" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: query"))?;
+            let activity = args
+                .get("activity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("hiking");
+            let duration_hours = args
+                .get("duration_hours")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(3) as u8;
+            let days = args.get("days").and_then(|v| v.as_u64()).unwrap_or(5) as u8;
+            let city = engine
+                .search_cities(query, "en")
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Location not found: {query}"))?;
+            let report = engine
+                .find_best_weather_windows_for_city(&city, activity, duration_hours, days)
+                .await?;
+            let mut val = serde_json::to_value(report)?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("kind".into(), json!("best_window"));
+            }
+            Ok(val)
+        }
         other => Err(anyhow::anyhow!("Unknown tool: {other}")),
     }
 }
@@ -548,8 +599,9 @@ mod tests {
             .await
             .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 6);
         assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], UI_CARD_URI);
+        assert!(tools.iter().any(|t| t["name"] == "find_best_weather_window"));
 
         let rlist = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" }))
             .await

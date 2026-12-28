@@ -103,6 +103,7 @@ export const RadarMapView: React.FC = () => {
   const [showWindParticles, setShowWindParticles] = useState(true);
   const [showIsobars, setShowIsobars] = useState(false);
   const [showThermal, setShowThermal] = useState(false);
+  const [showAlertPolygons, setShowAlertPolygons] = useState(true);
   const [spatialGrid, setSpatialGrid] = useState<SpatialWeatherGrid | null>(null);
   const [viewportTick, setViewportTick] = useState(0);
   const [styleEpoch, setStyleEpoch] = useState(0);
@@ -290,6 +291,89 @@ export const RadarMapView: React.FC = () => {
   }, [frameIdx, allFrames.length, opacity, radar, styleEpoch, showRadar, showSatelliteIr, timelineMode]);
 
   const windReport = pinReport ?? report;
+  const alertFeatures = (() => {
+    const seen = new Set<string>();
+    const features: Array<{
+      type: 'Feature';
+      geometry: Record<string, unknown>;
+      properties: { event: string; severity: string; color: string; headline: string };
+    }> = [];
+    const reports = [windReport, ...Object.values(reportCache)];
+    for (const rep of reports) {
+      if (!rep?.alerts?.length) continue;
+      for (const a of rep.alerts) {
+        if (!a.geometry_geojson) continue;
+        const key = `${a.event}:${a.headline}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const sev = a.severity.toLowerCase();
+        const color = sev.includes('extreme')
+          ? '#ef4444'
+          : sev.includes('severe')
+          ? '#f97316'
+          : '#f59e0b';
+        features.push({
+          type: 'Feature',
+          geometry: a.geometry_geojson,
+          properties: {
+            event: a.event,
+            severity: a.severity,
+            color,
+            headline: a.headline,
+          },
+        });
+      }
+    }
+    return features;
+  })();
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const applyAlerts = () => {
+      if (map.getLayer('nws-alerts-outline')) map.removeLayer('nws-alerts-outline');
+      if (map.getLayer('nws-alerts-fill')) map.removeLayer('nws-alerts-fill');
+      if (map.getSource('nws-alerts')) map.removeSource('nws-alerts');
+      if (!showAlertPolygons || !alertFeatures.length) return;
+      const beforeId = map.getLayer('labels-layer') ? 'labels-layer' : undefined;
+      map.addSource('nws-alerts', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: alertFeatures as never,
+        },
+      });
+      map.addLayer(
+        {
+          id: 'nws-alerts-fill',
+          type: 'fill',
+          source: 'nws-alerts',
+          paint: {
+            'fill-color': ['get', 'color'],
+            'fill-opacity': 0.24,
+          },
+        },
+        beforeId
+      );
+      map.addLayer(
+        {
+          id: 'nws-alerts-outline',
+          type: 'line',
+          source: 'nws-alerts',
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-width': 2,
+            'line-dasharray': [3, 2],
+          },
+        },
+        beforeId
+      );
+    };
+    if (map.isStyleLoaded()) applyAlerts();
+    else map.once('style.load', applyAlerts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAlertPolygons, styleEpoch, alertFeatures.length, windReport?.fetched_at_utc]);
+
   const windPt =
     timelineMode === 'forecast' && windReport?.hourly.length
       ? windReport.hourly[Math.min(forecastHourIdx, windReport.hourly.length - 1)]
@@ -348,6 +432,9 @@ export const RadarMapView: React.FC = () => {
             setShowIsobars={setShowIsobars}
             showThermal={showThermal}
             setShowThermal={setShowThermal}
+            showAlertPolygons={showAlertPolygons}
+            setShowAlertPolygons={setShowAlertPolygons}
+            alertPolygonCount={alertFeatures.length}
             hasSatelliteFrames={Boolean(radar?.satellite?.length)}
             cities={cities}
             lang={lang}

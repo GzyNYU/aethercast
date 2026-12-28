@@ -1,5 +1,13 @@
 use chrono::Utc;
+use std::sync::OnceLock;
 use weather_core::types::FusedWeatherReport;
+
+const CARD_FONT: &str = "DejaVu Sans, Helvetica, Arial, sans-serif";
+
+fn cached_font_resolver() -> &'static resvg::usvg::FontdbResolver {
+    static RESOLVER: OnceLock<resvg::usvg::FontdbResolver> = OnceLock::new();
+    RESOLVER.get_or_init(resvg::usvg::FontdbResolver::system)
+}
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -54,12 +62,16 @@ pub fn render_weather_card_svg(report: &FusedWeatherReport, theme: &str, units: 
         (Some(m), _) => format!("METAR {}", esc(&m.icao_id)),
         _ => format!("{} active models", report.active_source_count),
     };
+    let nowcast_line = match report.precip_nowcast.as_ref().filter(|n| n.status != "dry") {
+        Some(nc) => format!(" · {}", esc(&nc.headline_en)),
+        None => String::new(),
+    };
 
     let slice: Vec<_> = report.hourly.iter().take(24).collect();
     if theme.eq_ignore_ascii_case("eink") {
         return render_eink_svg(
             report, &city_name, &country, temp, feels, p10, p90, u, &cond, consensus, pop, &wind,
-            &metar_line, &updated, imperial, &slice,
+            &format!("{metar_line}{nowcast_line}"), &updated, imperial, &slice,
         );
     }
 
@@ -81,20 +93,20 @@ pub fn render_weather_card_svg(report: &FusedWeatherReport, theme: &str, units: 
     </linearGradient>
   </defs>
   <rect x="1" y="1" width="678" height="238" rx="20" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
-  <text x="28" y="40" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="20" font-weight="700">{city_name} <tspan fill="#64748b" font-size="14" font-weight="500">{country} · {elev:.0}m</tspan></text>
+  <text x="28" y="40" fill="#e2e8f0" font-family="{CARD_FONT}" font-size="20" font-weight="700">{city_name} <tspan fill="#64748b" font-size="14" font-weight="500">{country} · {elev:.0}m</tspan></text>
   <rect x="28" y="54" width="144" height="22" rx="11" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.35"/>
-  <text x="100" y="69" text-anchor="middle" fill="#7dd3fc" font-family="-apple-system,Inter,sans-serif" font-size="11" font-weight="600">{consensus}% Consensus</text>
-  <text x="28" y="138" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="56" font-weight="800">{temp:.1}{u}</text>
-  <text x="28" y="164" fill="#94a3b8" font-family="-apple-system,Inter,sans-serif" font-size="14" font-weight="500">{cond} · Feels {feels:.1}{u}</text>
-  <text x="28" y="188" fill="#34d399" font-family="-apple-system,Inter,sans-serif" font-size="12" font-weight="600">P10–P90: {p10:.1} – {p90:.1}{u}</text>
-  <text x="28" y="212" fill="#64748b" font-family="-apple-system,Inter,sans-serif" font-size="11">{metar_line} · Rain {pop}% · {wind}</text>
-  <text x="330" y="40" fill="#94a3b8" font-family="-apple-system,Inter,sans-serif" font-size="11" font-weight="600">NEXT 24H · FUSED &amp; P10–P90 CQR BAND</text>
+  <text x="100" y="69" text-anchor="middle" fill="#7dd3fc" font-family="{CARD_FONT}" font-size="11" font-weight="600">{consensus}% Consensus</text>
+  <text x="28" y="138" fill="#f8fafc" font-family="{CARD_FONT}" font-size="56" font-weight="800">{temp:.1}{u}</text>
+  <text x="28" y="164" fill="#94a3b8" font-family="{CARD_FONT}" font-size="14" font-weight="500">{cond} · Feels {feels:.1}{u}</text>
+  <text x="28" y="188" fill="#34d399" font-family="{CARD_FONT}" font-size="12" font-weight="600">P10–P90: {p10:.1} – {p90:.1}{u}</text>
+  <text x="28" y="212" fill="#64748b" font-family="{CARD_FONT}" font-size="11">{metar_line} · Rain {pop}% · {wind}{nowcast_line}</text>
+  <text x="330" y="40" fill="#94a3b8" font-family="{CARD_FONT}" font-size="11" font-weight="600">NEXT 24H · FUSED &amp; P10–P90 CQR BAND</text>
   <line x1="330" y1="184" x2="648" y2="184" stroke="#1e293b" stroke-width="1"/>
   <path d="{band_path}" fill="url(#band)"/>
   <path d="{line_path}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-  <text x="648" y="54" text-anchor="end" fill="#64748b" font-family="-apple-system,Inter,sans-serif" font-size="10">{max_lbl}</text>
-  <text x="648" y="198" text-anchor="end" fill="#64748b" font-family="-apple-system,Inter,sans-serif" font-size="10">{min_lbl}</text>
-  <text x="648" y="214" text-anchor="end" fill="#475569" font-family="-apple-system,Inter,sans-serif" font-size="10">AetherCast · {updated}</text>
+  <text x="648" y="54" text-anchor="end" fill="#64748b" font-family="{CARD_FONT}" font-size="10">{max_lbl}</text>
+  <text x="648" y="198" text-anchor="end" fill="#64748b" font-family="{CARD_FONT}" font-size="10">{min_lbl}</text>
+  <text x="648" y="214" text-anchor="end" fill="#475569" font-family="{CARD_FONT}" font-size="10">AetherCast · {updated}</text>
 </svg>"##,
         elev = report.city.elevation_m
     )
@@ -131,9 +143,9 @@ fn render_eink_svg(
         let dcond = esc(&d.condition.label_en);
         daily_cells.push_str(&format!(
             r##"<rect x="{x}" y="352" width="174" height="92" rx="10" fill="#ffffff" stroke="#000000" stroke-width="2"/>
-  <text x="{tx}" y="378" fill="#000000" font-family="-apple-system,Inter,sans-serif" font-size="15" font-weight="700">{date_short}</text>
-  <text x="{tx}" y="402" fill="#222222" font-family="-apple-system,Inter,sans-serif" font-size="13">{dcond}</text>
-  <text x="{tx}" y="430" fill="#000000" font-family="-apple-system,Inter,sans-serif" font-size="19" font-weight="800">{hi:.0}° / {lo:.0}°</text>"##,
+  <text x="{tx}" y="378" fill="#000000" font-family="{CARD_FONT}" font-size="15" font-weight="700">{date_short}</text>
+  <text x="{tx}" y="402" fill="#222222" font-family="{CARD_FONT}" font-size="13">{dcond}</text>
+  <text x="{tx}" y="430" fill="#000000" font-family="{CARD_FONT}" font-size="19" font-weight="800">{hi:.0}° / {lo:.0}°</text>"##,
             tx = x + 14
         ));
     }
@@ -142,15 +154,15 @@ fn render_eink_svg(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" role="img" aria-label="AetherCast E-Ink {city_name}">
   <rect x="0" y="0" width="800" height="480" fill="#ffffff"/>
   <rect x="14" y="14" width="772" height="452" rx="14" fill="#ffffff" stroke="#000000" stroke-width="3"/>
-  <text x="34" y="58" fill="#000000" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="30" font-weight="800">{city_name} <tspan font-size="18" font-weight="500">{country}</tspan></text>
-  <text x="766" y="56" text-anchor="end" fill="#000000" font-family="-apple-system,Inter,sans-serif" font-size="15" font-weight="700">AetherCast · {updated}</text>
+  <text x="34" y="58" fill="#000000" font-family="{CARD_FONT}" font-size="30" font-weight="800">{city_name} <tspan font-size="18" font-weight="500">{country}</tspan></text>
+  <text x="766" y="56" text-anchor="end" fill="#000000" font-family="{CARD_FONT}" font-size="15" font-weight="700">AetherCast · {updated}</text>
   <line x1="34" y1="76" x2="766" y2="76" stroke="#000000" stroke-width="2"/>
-  <text x="34" y="176" fill="#000000" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="88" font-weight="900">{temp:.1}{u}</text>
-  <text x="34" y="216" fill="#000000" font-family="-apple-system,Inter,sans-serif" font-size="22" font-weight="700">{cond}</text>
-  <text x="34" y="248" fill="#222222" font-family="-apple-system,Inter,sans-serif" font-size="16" font-weight="600">Feels {feels:.1}{u} · P10–P90 {p10:.1}–{p90:.1}{u}</text>
-  <text x="34" y="278" fill="#000000" font-family="-apple-system,Inter,sans-serif" font-size="16" font-weight="700">Consensus {consensus}% · Rain {pop}% · {wind}</text>
-  <text x="34" y="306" fill="#333333" font-family="-apple-system,Inter,sans-serif" font-size="15" font-weight="600">{metar_line}</text>
-  <text x="380" y="106" fill="#000000" font-family="-apple-system,Inter,sans-serif" font-size="14" font-weight="700">NEXT 24H FORECAST ({min_lbl} – {max_lbl})</text>
+  <text x="34" y="176" fill="#000000" font-family="{CARD_FONT}" font-size="88" font-weight="900">{temp:.1}{u}</text>
+  <text x="34" y="216" fill="#000000" font-family="{CARD_FONT}" font-size="22" font-weight="700">{cond}</text>
+  <text x="34" y="248" fill="#222222" font-family="{CARD_FONT}" font-size="16" font-weight="600">Feels {feels:.1}{u} · P10–P90 {p10:.1}–{p90:.1}{u}</text>
+  <text x="34" y="278" fill="#000000" font-family="{CARD_FONT}" font-size="16" font-weight="700">Consensus {consensus}% · Rain {pop}% · {wind}</text>
+  <text x="34" y="306" fill="#333333" font-family="{CARD_FONT}" font-size="13" font-weight="600">{metar_line}</text>
+  <text x="380" y="106" fill="#000000" font-family="{CARD_FONT}" font-size="14" font-weight="700">NEXT 24H FORECAST ({min_lbl} – {max_lbl})</text>
   <rect x="380" y="118" width="386" height="178" fill="#f4f4f4" stroke="#000000" stroke-width="1.5"/>
   <path d="{band_path}" fill="#cccccc" fill-opacity="0.7"/>
   <path d="{line_path}" fill="none" stroke="#000000" stroke-width="3.5" stroke-linejoin="round"/>
@@ -158,6 +170,83 @@ fn render_eink_svg(
   {daily_cells}
 </svg>"##
     )
+}
+
+/// Rasterize an SVG weather card into PNG bytes using pure-Rust `resvg`.
+/// When `dither_1bit` is true, applies Floyd-Steinberg error diffusion and outputs
+/// a true 1-bit grayscale PNG ideal for TRMNL, ESP32, Waveshare & Kindle e-paper displays.
+pub fn render_weather_card_png(svg: &str, dither_1bit: bool) -> anyhow::Result<Vec<u8>> {
+    let opt = resvg::usvg::Options::default();
+    let resolvers = resvg::usvg::Resolvers {
+        font: cached_font_resolver(),
+        ..resvg::usvg::Resolvers::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(svg, &opt, &resolvers)?;
+    let size = tree.size().to_int_size();
+    let width = size.width();
+    let height = size.height();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| anyhow::anyhow!("Invalid SVG pixmap dimensions"))?;
+    if dither_1bit {
+        pixmap.fill(resvg::tiny_skia::Color::WHITE);
+    }
+    resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
+
+    if !dither_1bit {
+        return Ok(pixmap.encode_png()?);
+    }
+
+    let w = width as usize;
+    let h = height as usize;
+    let data = pixmap.data();
+    let mut lum = vec![255.0_f32; w * h];
+    for i in 0..(w * h) {
+        let r = data[i * 4] as f32;
+        let g = data[i * 4 + 1] as f32;
+        let b = data[i * 4 + 2] as f32;
+        let a = data[i * 4 + 3] as f32 / 255.0;
+        // Premultiplied RGBA composited over white background
+        let cr = r + 255.0 * (1.0 - a);
+        let cg = g + 255.0 * (1.0 - a);
+        let cb = b + 255.0 * (1.0 - a);
+        lum[i] = (0.299 * cr + 0.587 * cg + 0.114 * cb).clamp(0.0, 255.0);
+    }
+
+    let row_bytes = w.div_ceil(8);
+    let mut packed = vec![0_u8; row_bytes * h];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = y * w + x;
+            let old = lum[idx];
+            let new_val = if old >= 128.0 { 255.0 } else { 0.0 };
+            let err = old - new_val;
+            if new_val > 0.0 {
+                packed[y * row_bytes + (x / 8)] |= 1_u8 << (7 - (x % 8));
+            }
+            if x + 1 < w {
+                lum[idx + 1] += err * (7.0 / 16.0);
+            }
+            if y + 1 < h {
+                if x > 0 {
+                    lum[idx + w - 1] += err * (3.0 / 16.0);
+                }
+                lum[idx + w] += err * (5.0 / 16.0);
+                if x + 1 < w {
+                    lum[idx + w + 1] += err * (1.0 / 16.0);
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::One);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&packed)?;
+    }
+    Ok(out)
 }
 
 fn build_sparkline(
@@ -303,6 +392,7 @@ mod tests {
             metar_observation: None,
             nowcast_assimilation: None,
             ensemble: None,
+            precip_nowcast: None,
         }
     }
 
@@ -319,5 +409,28 @@ mod tests {
         assert!(eink.contains("width=\"800\""));
         assert!(eink.contains("°F"));
         assert!(eink.contains("mph"));
+    }
+
+    #[test]
+    fn test_render_eink_1bit_png_signature_and_dimensions() {
+        let rep = sample_report("London");
+        let svg = render_weather_card_svg(&rep, "eink", "metric");
+        let bytes = render_weather_card_png(&svg, true).expect("1-bit PNG render failed");
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
+        let mut reader = decoder.read_info().expect("valid PNG header");
+        let info = reader.info();
+        assert_eq!(info.width, 800);
+        assert_eq!(info.height, 480);
+        assert_eq!(info.color_type, png::ColorType::Grayscale);
+        assert_eq!(info.bit_depth, png::BitDepth::One);
+
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let out_info = reader.next_frame(&mut buf).unwrap();
+        let raw = &buf[..out_info.buffer_size()];
+        let has_black = raw.iter().any(|&b| b != 0xFF);
+        let has_white = raw.iter().any(|&b| b != 0x00);
+        assert!(has_black && has_white, "expected both black and white pixels");
     }
 }

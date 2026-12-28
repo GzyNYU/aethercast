@@ -23,11 +23,22 @@ AetherCast automatically publishes retained Home Assistant discovery configs for
 - Normalized HA endpoint: `GET /api/ha/weather/{city_id}`
 - HACS-compatible integration blueprint: [`integrations/homeassistant/`](../integrations/homeassistant/)
 
-## 3. Dynamic SVG Weather Cards (GitHub README & E-Ink Displays)
+## 3. Dynamic SVG & 1-Bit E-Ink PNG Weather Cards (GitHub README, TRMNL & ESPHome)
 
-- **Dark Obsidian card (680×240)**: `GET /api/card/city-london.svg?theme=dark&units=metric`
-- **Monochrome E-Ink card (800×480 for TRMNL / Kindle / ESP32)**: `GET /api/card/city-london.svg?theme=eink&units=metric`
+- **Dark Obsidian card (680×240 SVG)**: `GET /api/card/city-london.svg?theme=dark&units=metric`
+- **Monochrome E-Ink card (800×480 SVG)**: `GET /api/card/city-london.svg?theme=eink&units=metric`
+- **True 1-Bit Floyd-Steinberg Dithered PNG (800×480, pure-Rust `resvg`)**:
+  - `GET /api/card/city-london.png?theme=eink&units=metric` (defaults to `dither=1bit` for `theme=eink`)
+  - Or `GET /api/card/city-london?format=png&theme=dark&dither=none` for full-color PNG
 - Switch to Fahrenheit/mph with `&units=imperial`.
+- Ready-to-flash hardware templates live in [`integrations/eink/`](../integrations/eink/):
+  - [`esphome-aethercast-eink.yaml`](../integrations/eink/esphome-aethercast-eink.yaml) (Waveshare 7.5" 800×480)
+  - [`trmnl-plugin.json`](../integrations/eink/trmnl-plugin.json) (TRMNL polling plugin)
+
+## 3b. Best Outdoor Weather Window API
+
+- `GET /api/window/{city_id}?activity=hiking&hours=3&days=5`
+- Supported activities: `hiking`, `cycling`, `running`, `stargazing`, `photography`, `sailing`, `drone_flight`, `outdoor_dining`.
 
 ## 4. Prometheus & Grafana
 

@@ -15,6 +15,7 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
+import { PrecipNowcastBar } from '../components/cockpit/PrecipNowcastBar';
 import { ProvidersTelemetryStrip } from '../components/cockpit/ProvidersTelemetryStrip';
 import { MetarTruthCard } from '../components/MetarTruthCard';
 import { SpaghettiChart } from '../components/SpaghettiChart';
@@ -340,6 +341,14 @@ export const CockpitView: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* 15-Minute Hyperlocal Precipitation Nowcast Bar */}
+      <PrecipNowcastBar
+        nowcast={report.precip_nowcast}
+        tz={tz}
+        lang={lang}
+        isLight={isLight}
+      />
 
       {/* Interactive 24-Hour Horizontal Scrub Strip */}
       <section className="glass-card rounded-2xl p-3.5">

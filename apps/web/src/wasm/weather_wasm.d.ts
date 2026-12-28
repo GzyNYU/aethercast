@@ -1,6 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function wasm_aurora_visibility_pct(lat_deg: number, kp_index: number): Float64Array;
+
 export function wasm_cqr_interval_p10(center: number, raw_p10: number, raw_p90: number, conformal_scale: number, cqr_pad_c: number): number;
 
 export function wasm_cqr_interval_p90(center: number, raw_p10: number, raw_p90: number, conformal_scale: number, cqr_pad_c: number): number;
@@ -21,6 +23,8 @@ export function wasm_mad_z_scores(vals: Float64Array | number[], mad_floor: numb
 
 export function wasm_median(vals: Float64Array | number[]): number;
 
+export function wasm_minutely15_peak_mm_h(precip_mm: Float64Array | number[]): number;
+
 export function wasm_moon_illumination_pct(unix_ts: number): number;
 
 export function wasm_nowcast_nudge_delta(obs_temp_c: number, fused_t0_c: number, obs_age_min: number, station_dist_km: number, station_elev_m: number, city_elev_m: number, lead_hours: number, tau_hours: number): number;
@@ -39,6 +43,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly wasm_aurora_visibility_pct: (a: number, b: number) => [number, number];
     readonly wasm_cqr_interval_p10: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasm_cqr_interval_p90: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasm_dew_point_c: (a: number, b: number) => number;
@@ -49,6 +54,7 @@ export interface InitOutput {
     readonly wasm_lead_time_factor: (a: number, b: number, c: number) => number;
     readonly wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
     readonly wasm_median: (a: number, b: number) => number;
+    readonly wasm_minutely15_peak_mm_h: (a: number, b: number) => number;
     readonly wasm_moon_illumination_pct: (a: number) => number;
     readonly wasm_nowcast_nudge_delta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly wasm_quantile: (a: number, b: number, c: number) => number;
@@ -57,8 +63,8 @@ export interface InitOutput {
     readonly wasm_weighted_huber: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasm_wet_bulb_c: (a: number, b: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;
 }

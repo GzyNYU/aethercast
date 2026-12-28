@@ -123,6 +123,7 @@ export interface WeatherAlert {
   description: string;
   effective_utc: number | null;
   expires_utc: number | null;
+  geometry_geojson?: Record<string, unknown> | null;
 }
 
 export interface CustomAlertRule {
@@ -227,6 +228,33 @@ export interface MarineSnapshot {
   sea_surface_temp_c: number | null;
 }
 
+export interface Minutely15Point {
+  timestamp: number;
+  precip_mm: number;
+  snowfall_cm: number;
+  weather_code: number;
+}
+
+export interface PrecipNowcastSummary {
+  points: Minutely15Point[];
+  status: string;
+  starts_in_min: number | null;
+  ends_in_min: number | null;
+  peak_mm_h: number;
+  is_snow: boolean;
+  headline_en: string;
+  headline_zh: string;
+}
+
+export interface SpaceWeatherSnapshot {
+  kp_index: number;
+  geomagnetic_scale: string;
+  solar_wind_kms: number | null;
+  aurora_probability_pct: number;
+  min_aurora_lat_deg: number;
+  observed_at: string;
+}
+
 export interface ProAtmosphereReport {
   city_id: string;
   city_name: string;
@@ -248,6 +276,7 @@ export interface ProAtmosphereReport {
   moon_illumination_pct: number;
   sounding: SoundingLevel[];
   marine: MarineSnapshot | null;
+  space_weather?: SpaceWeatherSnapshot | null;
 }
 
 export interface NowcastAssimilationMeta {
@@ -313,6 +342,7 @@ export interface FusedWeatherReport {
   metar_observation: MetarObservation | null;
   nowcast_assimilation?: NowcastAssimilationMeta | null;
   ensemble?: EnsembleSnapshot | null;
+  precip_nowcast?: PrecipNowcastSummary | null;
 }
 
 export interface ProviderTelemetry {

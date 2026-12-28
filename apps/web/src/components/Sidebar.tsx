@@ -131,7 +131,7 @@ export const Sidebar: React.FC = () => {
             <div>
               <div className="font-semibold text-[15px] tracking-tight leading-tight">AetherCast</div>
               <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                v5.0 · Open-Source
+                v5.1 · Open-Source
               </div>
             </div>
           </div>

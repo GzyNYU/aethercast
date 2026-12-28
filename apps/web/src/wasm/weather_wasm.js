@@ -1,6 +1,18 @@
 /* @ts-self-types="./weather_wasm.d.ts" */
 
 /**
+ * @param {number} lat_deg
+ * @param {number} kp_index
+ * @returns {Float64Array}
+ */
+export function wasm_aurora_visibility_pct(lat_deg, kp_index) {
+    const ret = wasm.wasm_aurora_visibility_pct(lat_deg, kp_index);
+    var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v1;
+}
+
+/**
  * @param {number} center
  * @param {number} raw_p10
  * @param {number} raw_p90
@@ -129,6 +141,17 @@ export function wasm_median(vals) {
     const ptr0 = passArrayF64ToWasm0(vals, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.wasm_median(ptr0, len0);
+    return ret;
+}
+
+/**
+ * @param {Float64Array | number[]} precip_mm
+ * @returns {number}
+ */
+export function wasm_minutely15_peak_mm_h(precip_mm) {
+    const ptr0 = passArrayF64ToWasm0(precip_mm, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.wasm_minutely15_peak_mm_h(ptr0, len0);
     return ret;
 }
 

@@ -98,6 +98,18 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Find top-3 optimal outdoor weather windows over the next 1-7 days
+    Window {
+        query: String,
+        #[arg(long, default_value = "hiking")]
+        activity: String,
+        #[arg(long, default_value_t = 3)]
+        hours: u8,
+        #[arg(long, default_value_t = 5)]
+        days: u8,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn fmt_temp(c: f64, unit: &str) -> String {
@@ -904,6 +916,32 @@ async fn main() -> Result<()> {
                     println!(
                         "  {:4} hPa · {:5.0}m · T {:5.1}°C · Td {:5.1}°C · RH {:3.0}% · Wind {:4.1} m/s",
                         lvl.pressure_hpa, lvl.height_m, lvl.temp_c, lvl.dew_point_c, lvl.humidity_pct, lvl.wind_speed_ms
+                    );
+                }
+            }
+        }
+        Commands::Window {
+            query,
+            activity,
+            hours,
+            days,
+            json,
+        } => {
+            let city = resolve_city(&engine, &query).await?;
+            let report = engine
+                .find_best_weather_windows_for_city(&city, &activity, hours, days)
+                .await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Best {} windows for {} ({}h duration, scanning {}d):",
+                    report.activity, report.city_name, report.duration_hours, report.days_scanned
+                );
+                for w in &report.windows {
+                    println!(
+                        "  #{} [{:.1}/100] {}–{} | {}",
+                        w.rank, w.score, w.start_local, w.end_local, w.reason_en
                     );
                 }
             }

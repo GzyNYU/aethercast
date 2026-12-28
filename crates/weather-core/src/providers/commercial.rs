@@ -167,6 +167,7 @@ impl WeatherProvider for OpenWeatherMapProvider {
                         description: a.description.unwrap_or_default(),
                         effective_utc: a.start,
                         expires_utc: a.end,
+                        geometry_geojson: None,
                     })
                     .collect();
                 return Ok(ProviderForecast {
@@ -378,6 +379,7 @@ impl WeatherProvider for WeatherApiProvider {
                 description: a.desc.unwrap_or_default(),
                 effective_utc: None,
                 expires_utc: None,
+                geometry_geojson: None,
             })
             .collect();
 
@@ -512,6 +514,7 @@ impl WeatherProvider for QWeatherProvider {
                             description: item.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string(),
                             effective_utc: item.get("startTime").and_then(|x| x.as_str()).and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.timestamp()),
                             expires_utc: item.get("endTime").and_then(|x| x.as_str()).and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.timestamp()),
+                            geometry_geojson: None,
                         });
                     }
                 }

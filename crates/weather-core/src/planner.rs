@@ -1,6 +1,7 @@
 use crate::types::{
-    ActivityWindow, FusedHourlyPoint, FusedWeatherReport, PackingItem, TripHourSlot,
-    TripPeriodBlock, TripPlanRequest, TripPlanReport, TripRiskFlag, TripSubScores,
+    ActivityWindow, BestWindowReport, FusedHourlyPoint, FusedWeatherReport, PackingItem,
+    RankedWeatherWindow, TripHourSlot, TripPeriodBlock, TripPlanReport, TripPlanRequest,
+    TripRiskFlag, TripSubScores,
 };
 use chrono::{TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
@@ -619,6 +620,197 @@ pub fn find_72h_activity_windows(report: &FusedWeatherReport) -> Vec<ActivityWin
 
     out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
     out
+}
+
+/// Score and rank the top 3 non-overlapping optimal outdoor weather windows over `days` (1–7).
+pub fn find_best_weather_windows(
+    report: &FusedWeatherReport,
+    activity: &str,
+    duration_hours: u8,
+    days: u8,
+) -> BestWindowReport {
+    let norm_act = match activity.trim().to_ascii_lowercase().as_str() {
+        "hiking" | "camping_hiking" | "camping" | "trekking" => "hiking",
+        "cycling" | "biking" | "bike" | "running_cycling" => "cycling",
+        "running" | "run" | "jogging" => "running",
+        "stargazing" | "astronomy" | "astrophotography" | "aurora" => "stargazing",
+        "photography" | "photo" => "photography",
+        "sailing" | "boating" | "surfing" | "marine" => "sailing",
+        "drone_flight" | "drone" | "uav" | "flying" => "drone_flight",
+        "outdoor_dining" | "dining" | "picnic" | "city_walk" | "walk" => "outdoor_dining",
+        _ => "hiking",
+    };
+
+    let span = (duration_hours.clamp(1, 8)) as usize;
+    let scan_days = days.clamp(1, 7);
+    let max_hours = (scan_days as usize) * 24;
+    let hours: Vec<&FusedHourlyPoint> = report.hourly.iter().take(max_hours).collect();
+    let tz: Tz = report.city.timezone.parse().unwrap_or(chrono_tz::UTC);
+
+    let score_for_hour = |p: &FusedHourlyPoint| -> f64 {
+        let local_h = Utc
+            .timestamp_opt(p.timestamp, 0)
+            .single()
+            .unwrap_or_else(Utc::now)
+            .with_timezone(&tz)
+            .hour();
+        let is_night = !p.condition.is_day || !(6..=19).contains(&local_h);
+        let rain_pen = p.precip_prob_pct * 0.45 + (p.precip_mm * 18.0).min(40.0);
+        let cons_adj = (p.consensus_score - 70.0) * 0.16;
+
+        let raw = match norm_act {
+            "stargazing" => {
+                let sky_score = 100.0 - p.cloud_cover_pct * 0.85;
+                let hum_pen = (p.humidity_pct - 60.0).max(0.0) * 0.35;
+                let wind_pen = (p.wind_speed_ms - 4.0).max(0.0) * 2.5;
+                let tod_adj = if is_night { 12.0 } else { -55.0 };
+                sky_score - hum_pen - wind_pen - rain_pen * 0.9 + tod_adj + cons_adj
+            }
+            "drone_flight" => {
+                let wind_pen = (p.wind_speed_ms - 3.0).max(0.0) * 7.5;
+                let temp_pen = (p.temp_c - 18.0).abs() * 0.6;
+                let vis_pen = if p.condition.category == crate::types::WeatherCategory::Fog {
+                    35.0
+                } else {
+                    0.0
+                };
+                let tod_adj = if p.condition.is_day { 6.0 } else { -20.0 };
+                98.0 - wind_pen - rain_pen * 1.25 - temp_pen - vis_pen + tod_adj + cons_adj
+            }
+            "sailing" => {
+                let wind_bonus = if (4.0..=11.0).contains(&p.wind_speed_ms) {
+                    10.0
+                } else if p.wind_speed_ms > 13.0 {
+                    -((p.wind_speed_ms - 11.0) * 6.0)
+                } else {
+                    -((4.0 - p.wind_speed_ms) * 3.0)
+                };
+                let temp_pen = (p.temp_c - 21.0).abs() * 1.1;
+                let tod_adj = if p.condition.is_day { 6.0 } else { -18.0 };
+                85.0 + wind_bonus - rain_pen * 0.85 - temp_pen + tod_adj + cons_adj
+            }
+            "cycling" | "running" => {
+                let ideal_t = if norm_act == "running" { 13.0 } else { 17.0 };
+                let temp_pen = (p.temp_c - ideal_t).abs() * 2.1;
+                let wind_pen = (p.wind_speed_ms - 4.0).max(0.0) * 3.5;
+                let tod_adj = if (6..=20).contains(&local_h) { 5.0 } else { -20.0 };
+                96.0 - temp_pen - wind_pen - rain_pen * 1.1 + tod_adj + cons_adj
+            }
+            "photography" => {
+                let golden = matches!(local_h, 6..=8 | 16..=19);
+                let cloud_score = 100.0 - (p.cloud_cover_pct - 40.0).abs() * 0.55;
+                let wind_pen = (p.wind_speed_ms - 5.0).max(0.0) * 2.5;
+                cloud_score - rain_pen * 0.9 - wind_pen + if golden { 14.0 } else { 0.0 } + cons_adj
+            }
+            "outdoor_dining" => {
+                let temp_pen = (p.temp_c - 21.0).abs() * 2.8;
+                let wind_pen = (p.wind_speed_ms - 3.5).max(0.0) * 4.5;
+                let tod_adj = if matches!(local_h, 11..=14 | 17..=21) {
+                    8.0
+                } else {
+                    -10.0
+                };
+                96.0 - temp_pen - wind_pen - rain_pen * 1.2 + tod_adj + cons_adj
+            }
+            _ => {
+                // hiking
+                let temp_pen = (p.temp_c - 17.0).abs() * 2.0;
+                let wind_pen = (p.wind_speed_ms - 5.0).max(0.0) * 3.2;
+                let tod_adj = if p.condition.is_day { 8.0 } else { -28.0 };
+                95.0 - temp_pen - wind_pen - rain_pen * 1.05 + tod_adj + cons_adj
+            }
+        };
+        raw.clamp(0.0, 100.0)
+    };
+
+    let mut candidates: Vec<(usize, f64)> = Vec::new();
+    if hours.len() >= span {
+        for start in 0..=hours.len() - span {
+            let avg = hours[start..start + span]
+                .iter()
+                .map(|p| score_for_hour(p))
+                .sum::<f64>()
+                / span as f64;
+            candidates.push((start, avg));
+        }
+    }
+    candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut chosen: Vec<(usize, f64)> = Vec::new();
+    for (idx, sc) in candidates {
+        let overlaps = chosen
+            .iter()
+            .any(|(c_idx, _)| idx < c_idx + span && *c_idx < idx + span);
+        if !overlaps {
+            chosen.push((idx, sc));
+            if chosen.len() >= 3 {
+                break;
+            }
+        }
+    }
+
+    let windows = chosen
+        .into_iter()
+        .enumerate()
+        .map(|(i, (idx, score))| {
+            let slice = &hours[idx..idx + span];
+            let n = slice.len() as f64;
+            let avg_t = slice.iter().map(|p| p.temp_c).sum::<f64>() / n;
+            let max_pop = slice.iter().map(|p| p.precip_prob_pct).fold(0.0_f64, f64::max);
+            let sum_mm = slice.iter().map(|p| p.precip_mm).sum::<f64>();
+            let max_w = slice.iter().map(|p| p.wind_speed_ms).fold(0.0_f64, f64::max);
+            let avg_cloud = slice.iter().map(|p| p.cloud_cover_pct).sum::<f64>() / n;
+            let avg_cons = slice.iter().map(|p| p.consensus_score).sum::<f64>() / n;
+
+            let start_utc = slice[0].timestamp;
+            let end_utc = slice[slice.len() - 1].timestamp + 3600;
+            let s_local = Utc
+                .timestamp_opt(start_utc, 0)
+                .single()
+                .unwrap_or_else(Utc::now)
+                .with_timezone(&tz)
+                .format("%Y-%m-%d %H:00")
+                .to_string();
+            let e_local = Utc
+                .timestamp_opt(end_utc, 0)
+                .single()
+                .unwrap_or_else(Utc::now)
+                .with_timezone(&tz)
+                .format("%H:00")
+                .to_string();
+
+            RankedWeatherWindow {
+                rank: (i + 1) as u8,
+                score: round1(score),
+                start_utc,
+                end_utc,
+                start_local: s_local.clone(),
+                end_local: e_local.clone(),
+                avg_temp_c: round1(avg_t),
+                max_precip_prob_pct: round1(max_pop),
+                total_precip_mm: round1(sum_mm),
+                max_wind_ms: round1(max_w),
+                avg_cloud_pct: round1(avg_cloud),
+                avg_consensus_pct: round1(avg_cons),
+                reason_en: format!(
+                    "Avg {avg_t:.1}°C, rain ≤{max_pop:.0}% ({sum_mm:.1}mm), wind ≤{max_w:.1} m/s, cloud {avg_cloud:.0}%, consensus {avg_cons:.0}%"
+                ),
+                reason_zh: format!(
+                    "均温 {avg_t:.1}°C，降水概率 ≤{max_pop:.0}%（{sum_mm:.1}mm），最大风速 {max_w:.1} m/s，云量 {avg_cloud:.0}%，共识度 {avg_cons:.0}%"
+                ),
+            }
+        })
+        .collect();
+
+    BestWindowReport {
+        city_id: report.city.id.clone(),
+        city_name: report.city.name.clone(),
+        activity: norm_act.to_string(),
+        duration_hours: span as u8,
+        days_scanned: scan_days,
+        generated_at_utc: Utc::now().timestamp(),
+        windows,
+    }
 }
 
 fn round1(v: f64) -> f64 {

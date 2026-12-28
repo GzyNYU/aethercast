@@ -478,6 +478,7 @@ mod tests {
             metar_observation: None,
             nowcast_assimilation: None,
             ensemble: None,
+            precip_nowcast: None,
         };
         let target_date = report.daily.get(1).map(|d| d.date.clone()).unwrap_or_default();
         let plan = build_trip_plan(
@@ -495,6 +496,44 @@ mod tests {
         assert!(!plan.packing_checklist.is_empty());
         // Gusty 8.5 m/s wind should flag breeze risk!
         assert!(plan.risk_flags.iter().any(|r| r.title_en.contains("Gusty")));
+
+        // Verify best window optimizer prefers clear night for stargazing & avoids storm for drone_flight
+        let mut storm_report = report.clone();
+        storm_report.city.timezone = "UTC".to_string();
+        for (i, pt) in storm_report.hourly.iter_mut().enumerate() {
+            let hour_of_day = i % 24;
+            if (2..=4).contains(&hour_of_day) {
+                // Clear calm night
+                pt.condition = CanonicalCondition::new(WeatherCategory::Clear, 0, false);
+                pt.cloud_cover_pct = 5.0;
+                pt.humidity_pct = 40.0;
+                pt.wind_speed_ms = 1.5;
+                pt.precip_prob_pct = 0.0;
+                pt.precip_mm = 0.0;
+            } else if (10..=14).contains(&hour_of_day) {
+                // Calm dry sunny midday
+                pt.condition = CanonicalCondition::new(WeatherCategory::Clear, 0, true);
+                pt.cloud_cover_pct = 15.0;
+                pt.wind_speed_ms = 2.0;
+                pt.precip_prob_pct = 0.0;
+                pt.precip_mm = 0.0;
+            } else {
+                // Stormy high-wind hours
+                pt.condition = CanonicalCondition::new(WeatherCategory::Thunderstorm, 95, true);
+                pt.cloud_cover_pct = 95.0;
+                pt.wind_speed_ms = 15.0;
+                pt.precip_prob_pct = 90.0;
+                pt.precip_mm = 6.0;
+            }
+        }
+        let star = crate::planner::find_best_weather_windows(&storm_report, "stargazing", 3, 2);
+        assert!(!star.windows.is_empty());
+        assert!(star.windows[0].avg_cloud_pct < 20.0);
+
+        let drone = crate::planner::find_best_weather_windows(&storm_report, "drone_flight", 3, 2);
+        assert!(!drone.windows.is_empty());
+        assert!(drone.windows[0].max_wind_ms < 5.0);
+        assert!(drone.windows[0].total_precip_mm < 0.5);
     }
 
     #[test]

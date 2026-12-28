@@ -145,7 +145,21 @@ async function main() {
     if (!metricsRes.ok || !metricsTxt.includes('aethercast_fused_temp_celsius')) {
       throw new Error(`Prometheus /metrics endpoint failed: HTTP ${metricsRes.status}`);
     }
-    console.log('[e2e] v5.0 APIs OK (SVG card, HA weather, Pro sounding, Prometheus /metrics)');
+    const pngRes = await fetch(`${SERVER_URL}/api/card/city-london.png?theme=eink`);
+    const pngBuf = Buffer.from(await pngRes.arrayBuffer());
+    const isPng = pngBuf.length > 2000 && pngBuf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    if (!pngRes.ok || !pngRes.headers.get('content-type')?.includes('image/png') || !isPng) {
+      throw new Error(`1-bit E-Ink PNG endpoint failed: HTTP ${pngRes.status}, len=${pngBuf.length}`);
+    }
+    const winRes = await fetch(`${SERVER_URL}/api/window/city-london?activity=hiking&hours=3&days=5`);
+    const winJson = await winRes.json();
+    if (!winRes.ok || !Array.isArray(winJson.windows) || winJson.windows.length < 1) {
+      throw new Error(`Best window endpoint failed: HTTP ${winRes.status}`);
+    }
+    if (proJson.sounding.length < 4) {
+      throw new Error(`Pro sounding unexpectedly short: ${proJson.sounding.length}`);
+    }
+    console.log(`[e2e] v5.1 APIs OK (SVG, 1-bit PNG ${pngBuf.length}B, Window x${winJson.windows.length}, HA, Pro ${proJson.sounding.length} lvls, /metrics)`);
 
     chrome = spawn(
       chromeBin,
@@ -245,6 +259,17 @@ async function main() {
           if (btn) btn.click();
         })()`);
         await sleep(300);
+      }
+      if (v.label === 'Pro Lab') {
+        let hasDiag = false;
+        for (let i = 0; i < 40; i++) {
+          hasDiag = await cdp.eval(`Boolean(document.querySelector('[data-testid="skewt-svg"]'))`);
+          if (hasDiag) break;
+          await sleep(250);
+        }
+        if (!hasDiag) {
+          throw new Error('Pro Lab Skew-T diagram did not render');
+        }
       }
       console.log(`[e2e] Desktop View "${v.label}" OK`);
     }

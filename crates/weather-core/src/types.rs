@@ -143,6 +143,8 @@ pub struct WeatherAlert {
     pub description: String,
     pub effective_utc: Option<i64>,
     pub expires_utc: Option<i64>,
+    #[serde(default)]
+    pub geometry_geojson: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -245,6 +247,65 @@ pub struct MarineSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Minutely15Point {
+    pub timestamp: i64,
+    pub precip_mm: f64,
+    pub snowfall_cm: f64,
+    pub weather_code: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrecipNowcastSummary {
+    pub points: Vec<Minutely15Point>,
+    pub status: String,
+    pub starts_in_min: Option<i32>,
+    pub ends_in_min: Option<i32>,
+    pub peak_mm_h: f64,
+    pub is_snow: bool,
+    pub headline_en: String,
+    pub headline_zh: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpaceWeatherSnapshot {
+    pub kp_index: f64,
+    pub geomagnetic_scale: String,
+    pub solar_wind_kms: Option<f64>,
+    pub aurora_probability_pct: f64,
+    pub min_aurora_lat_deg: f64,
+    pub observed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RankedWeatherWindow {
+    pub rank: u8,
+    pub score: f64,
+    pub start_utc: i64,
+    pub end_utc: i64,
+    pub start_local: String,
+    pub end_local: String,
+    pub avg_temp_c: f64,
+    pub max_precip_prob_pct: f64,
+    pub total_precip_mm: f64,
+    pub max_wind_ms: f64,
+    pub avg_cloud_pct: f64,
+    pub avg_consensus_pct: f64,
+    pub reason_en: String,
+    pub reason_zh: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BestWindowReport {
+    pub city_id: String,
+    pub city_name: String,
+    pub activity: String,
+    pub duration_hours: u8,
+    pub days_scanned: u8,
+    pub generated_at_utc: i64,
+    pub windows: Vec<RankedWeatherWindow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProAtmosphereReport {
     pub city_id: String,
     pub city_name: String,
@@ -266,6 +327,8 @@ pub struct ProAtmosphereReport {
     pub moon_illumination_pct: f64,
     pub sounding: Vec<SoundingLevel>,
     pub marine: Option<MarineSnapshot>,
+    #[serde(default)]
+    pub space_weather: Option<SpaceWeatherSnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -480,6 +543,8 @@ pub struct FusedWeatherReport {
     pub nowcast_assimilation: Option<NowcastAssimilationMeta>,
     #[serde(default)]
     pub ensemble: Option<EnsembleSnapshot>,
+    #[serde(default)]
+    pub precip_nowcast: Option<PrecipNowcastSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

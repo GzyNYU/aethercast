@@ -1,0 +1,24 @@
+{
+  "name": "AetherCast Weather Fusion",
+  "version": "5.1.0",
+  "strategy": "polling",
+  "polling_url": "http://aethercast.local:8787/api/ha/weather/city-london",
+  "image_url": "http://aethercast.local:8787/api/card/city-london.png?theme=eink&units=metric",
+  "refresh_interval_minutes": 15,
+  "dimensions": {
+    "width": 800,
+    "height": 480,
+    "bit_depth": 1,
+    "format": "png"
+  },
+  "fields": [
+    "temperature",
+    "apparent_temperature",
+    "temp_p10",
+    "temp_p90",
+    "consensus_score",
+    "precip_prob_pct",
+    "metar_assimilation_delta_c",
+    "forecast"
+  ]
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import manifest from '../../../public/manifest.json';
 import {
+  auroraVisibilityPct,
   cqrInterval,
   dewPointC,
   empiricalCrps,
@@ -10,6 +11,7 @@ import {
   leadTimeWeightFactor,
   madZScores,
   median,
+  minutely15PeakMmH,
   moonIlluminationPct,
   nowcastNudgeDelta,
   quantile,
@@ -101,5 +103,14 @@ describe('wasmMath shared meteorological primitives', () => {
     expect(stargazingScore(100, 90, 80, 95, 12, 80)).toBeLessThan(10);
     expect(moonIlluminationPct(947182440)).toBeLessThan(1);
     expect(moonIlluminationPct(947182440 + 14.765 * 86400)).toBeGreaterThan(99);
+  });
+
+  it('computes aurora visibility probability and 15-min precipitation peak rate', () => {
+    const [highProb, highMinLat] = auroraVisibilityPct(64.1, 6.0);
+    const [lowProb, lowMinLat] = auroraVisibilityPct(40.7, 1.0);
+    expect(highProb).toBeGreaterThan(80);
+    expect(lowProb).toBeLessThan(5);
+    expect(highMinLat).toBeLessThan(lowMinLat);
+    expect(minutely15PeakMmH([0, 0.25, 0.8, 0.1])).toBeCloseTo(3.2, 6);
   });
 });

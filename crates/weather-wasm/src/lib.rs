@@ -135,3 +135,19 @@ pub fn wasm_stargazing_score(
 pub fn wasm_moon_illumination_pct(unix_ts: f64) -> f64 {
     weather_math::moon_illumination_pct(unix_ts as i64)
 }
+
+#[wasm_bindgen]
+pub fn wasm_aurora_visibility_pct(lat_deg: f64, kp_index: f64) -> Vec<f64> {
+    let (prob, min_lat) = weather_math::aurora_visibility_pct(lat_deg, kp_index);
+    vec![prob, min_lat]
+}
+
+#[wasm_bindgen]
+pub fn wasm_minutely15_peak_mm_h(precip_mm: &[f64]) -> f64 {
+    precip_mm
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .fold(0.0_f64, f64::max)
+        * 4.0
+}

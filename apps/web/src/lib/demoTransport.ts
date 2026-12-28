@@ -102,11 +102,35 @@ export const demoTransport = {
         return liveWebEngine.fetchFusedWeather(target, 7);
       }
     }
+    let rep: FusedWeatherReport;
     try {
-      return await fetchDemoJson<FusedWeatherReport>(`weather-${cityId}.json`);
+      rep = await fetchDemoJson<FusedWeatherReport>(`weather-${cityId}.json`);
     } catch {
-      return fetchDemoJson<FusedWeatherReport>('weather-city-london.json');
+      rep = await fetchDemoJson<FusedWeatherReport>('weather-city-london.json');
     }
+    if (!rep.precip_nowcast) {
+      const nowEpoch = Math.floor(Date.now() / 1000);
+      const sampleMm = [0, 0, 0.12, 0.28, 0.45, 0.35, 0.18, 0.05, 0, 0, 0, 0, 0, 0, 0, 0];
+      rep = {
+        ...rep,
+        precip_nowcast: {
+          points: sampleMm.map((mm, i) => ({
+            timestamp: nowEpoch + i * 900,
+            precip_mm: mm,
+            snowfall_cm: 0,
+            weather_code: mm > 0 ? 61 : 2,
+          })),
+          status: 'starting',
+          starts_in_min: 30,
+          ends_in_min: 120,
+          peak_mm_h: 1.8,
+          is_snow: false,
+          headline_en: 'Light rain starting in ~30 min, easing in ~120 min (peak 1.8 mm/h)',
+          headline_zh: '约 30 分钟后开始小雨，约 120 分钟后转停（峰值 1.8 mm/h）',
+        },
+      };
+    }
+    return rep;
   },
 
   async fetchPointWeather(lat: number, lon: number, name?: string): Promise<FusedWeatherReport> {

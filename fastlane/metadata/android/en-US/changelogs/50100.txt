@@ -1,0 +1,8 @@
+AetherCast v5.1.0
+- 15-minute hyperlocal precipitation nowcast bar (Open-Meteo minutely_15) with rain/snow countdown
+- Standard Skew-T log-P vertical sounding diagram with wind barbs, parcel ascent, CAPE shading & 0-6 km Hodograph
+- Live NOAA SWPC space weather & aurora visibility estimator (Kp index, G-scale, solar wind speed)
+- Official NOAA/NWS severe alert GeoJSON polygons overlaid on the radar map
+- True 1-bit Floyd-Steinberg dithered E-Ink PNG card endpoint + ESPHome & TRMNL templates
+- Desktop menu bar rain countdown & Launch at Login toggle
+- Best Outdoor Weather Window optimizer (CLI, REST, MCP App card)

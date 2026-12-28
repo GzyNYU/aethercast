@@ -5,7 +5,7 @@ import {
 } from '@modelcontextprotocol/ext-apps';
 
 const root = document.getElementById('root')!;
-const app = new App({ name: 'AetherCast', version: '5.0.0' }, {});
+const app = new App({ name: 'AetherCast', version: '5.1.0' }, {});
 let canCallTools = false;
 
 function esc(v: unknown): string {
@@ -201,7 +201,61 @@ function renderBacktest(d: Record<string, any>) {
   </div>`;
 }
 
+function renderBestWindows(d: Record<string, any>) {
+  const windows = d.windows ?? [];
+  const activities = ['hiking', 'cycling', 'stargazing', 'photography', 'drone_flight', 'sailing'];
+  const switcher = canCallTools
+    ? `<div class="cities">
+        <span class="sub" style="align-self:center;margin-right:4px">Activity:</span>
+        ${activities
+          .map((act) => `<button class="btn" data-activity="${esc(act)}">${esc(act.replace('_', ' '))}</button>`)
+          .join('')}
+      </div>`
+    : '';
+  root.innerHTML = `<div class="card">
+    <div class="row">
+      <div>
+        <div class="title">Best ${esc(String(d.activity ?? 'outdoor').replace('_', ' '))} Windows · ${esc(d.city_name)}</div>
+        <div class="sub">${d.duration_hours ?? 3}h slot · Scanning next ${d.days_scanned ?? 5} days · Consensus-weighted</div>
+      </div>
+      <span class="badge good">Top ${windows.length}</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      ${windows
+        .map((w: any) => {
+          const sc = Math.round(w.score ?? 0);
+          const cls = sc >= 80 ? 'good' : sc >= 60 ? 'warn' : 'bad';
+          return `<div class="wp">
+            <span class="badge ${cls}">#${w.rank} · ${sc}/100</span>
+            <span><strong>${esc(w.start_local)}–${esc(w.end_local)}</strong><br/><span class="sub">${esc(w.reason_en)}</span></span>
+            <span class="sub">${Math.round(w.avg_consensus_pct ?? 0)}% conf</span>
+          </div>`;
+        })
+        .join('')}
+    </div>
+    ${switcher}
+  </div>`;
+
+  root.querySelectorAll<HTMLButtonElement>('button[data-activity]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const act = btn.dataset.activity;
+      if (!act) return;
+      renderLoading(`Finding best ${act.replace('_', ' ')} windows for ${d.city_name}...`);
+      try {
+        const res = await app.callServerTool({
+          name: 'find_best_weather_window',
+          arguments: { query: d.city_name, activity: act, duration_hours: d.duration_hours ?? 3, days: d.days_scanned ?? 5 },
+        });
+        if (res.structuredContent) renderStructured(res.structuredContent as Record<string, any>);
+      } catch (e) {
+        renderLoading(`Failed: ${String(e)}`);
+      }
+    });
+  });
+}
+
 function renderStructured(data: Record<string, any>) {
+  if (data.kind === 'best_window') return renderBestWindows(data);
   if (data.kind === 'route') return renderRoute(data);
   if (data.kind === 'backtest') return renderBacktest(data);
   return renderForecast(data);

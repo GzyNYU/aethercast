@@ -2,6 +2,17 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [5.1.0] — 2026-12-28
+
+### Added
+- **15-Minute Hyperlocal Precipitation Nowcast (`minutely_15`)** — Shared `summarize_minutely15_nowcast` in `weather-math` (+ `weather-wasm`), parallel Open-Meteo `minutely_15` fetcher in `weather-core` & `liveWebEngine.ts`, compact 4-hour `PrecipNowcastBar.tsx` on the Cockpit, and live rain/snow countdown badges in the macOS menu bar tray.
+- **Standard Skew-T log-P Sounding & 0–6 km Hodograph** — Upgraded `ProWorkbenchView.tsx` to a meteorological Skew-T log-P diagram (log-pressure axis, 45° skewed isotherms with 0°C highlight, dry adiabats, surface parcel ascent, CAPE shading, and Northern Hemisphere wind barbs) alongside a concentric altitude-colored 0–6 km Hodograph with bulk shear readout.
+- **NOAA SWPC Space Weather & Aurora Watch** — Zero-key real-time planetary `Kp` index, `G0–G5` geomagnetic scale, 1-minute solar wind speed (`km/s`), and latitude-aware aurora visibility probability inside `weather-math` / `weather-wasm`, `weather-core`, `liveWebEngine.ts`, and `ProWorkbenchView`.
+- **Map Severe Alert Polygons (NOAA/NWS GeoJSON)** — Preserves official `geometry_geojson` polygons on US alerts and overlays severity-colored filled/dashed alert zones on the MapLibre radar map (`Alert Zones` toggle pill + active count badge).
+- **True 1-Bit Floyd-Steinberg E-Ink PNG Endpoint & Hardware Templates** — Pure-Rust `resvg` + `png` rasterizer (`GET /api/card/{city_id}.png?theme=eink`) outputting true 1-bit grayscale `800×480` PNGs with cached `FontdbResolver::system()`, `fonts-dejavu-core` in Docker, plus ready-to-use `integrations/eink/esphome-aethercast-eink.yaml` and `trmnl-plugin.json`.
+- **Desktop Menu Bar Launch at Login** — Added desktop-only `tauri-plugin-autostart` (`autostart:default` capability) with a live `Launch at Login` menu check item alongside resident close-to-tray mode and 15-min background refresh.
+- **Best Outdoor Weather Window Optimizer (CLI / REST / MCP App)** — Added `find_best_weather_windows` in `weather-core::planner` scanning 1–7 days across 8 activities (`hiking`, `cycling`, `running`, `stargazing`, `photography`, `sailing`, `drone_flight`, `outdoor_dining`), exposed via `GET /api/window/{city_id}`, `aethercast window`, and 6th MCP tool `find_best_weather_window` with interactive MCP App card (`renderBestWindows`).
+
 ## [5.0.0] — 2026-12-28
 
 ### Added

@@ -606,6 +606,95 @@ pub fn isotonic_calibrate_probs(probs: &[f64], labels: &[f64]) -> Vec<f64> {
     out
 }
 
+/// Summarize up to 16 upcoming 15-minute precipitation slots (4h horizon).
+/// Returns `(status, starts_in_min, ends_in_min, peak_mm_h, is_snow)`.
+pub fn summarize_minutely15_nowcast(
+    now_utc: i64,
+    timestamps: &[i64],
+    precip_mm: &[f64],
+    snowfall_cm: &[f64],
+) -> (&'static str, Option<i32>, Option<i32>, f64, bool) {
+    let n = timestamps.len().min(precip_mm.len());
+    let mut slots: Vec<(i64, f64, f64)> = Vec::with_capacity(16);
+    for i in 0..n {
+        let ts = timestamps[i];
+        if ts < now_utc - 900 {
+            continue;
+        }
+        let p = precip_mm[i];
+        let s = snowfall_cm.get(i).copied().unwrap_or(0.0);
+        slots.push((
+            ts,
+            if p.is_finite() { p.max(0.0) } else { 0.0 },
+            if s.is_finite() { s.max(0.0) } else { 0.0 },
+        ));
+        if slots.len() >= 16 {
+            break;
+        }
+    }
+    if slots.is_empty() {
+        return ("dry", None, None, 0.0, false);
+    }
+
+    let is_wet = |p: f64, s: f64| p >= 0.05 || s >= 0.02;
+    let peak_mm_h = slots
+        .iter()
+        .map(|(_, p, s)| p.max(s * 10.0) * 4.0)
+        .fold(0.0_f64, f64::max);
+    let is_snow = slots.iter().any(|(_, _, s)| *s >= 0.02);
+
+    if !slots.iter().any(|(_, p, s)| is_wet(*p, *s)) {
+        return ("dry", None, None, 0.0, false);
+    }
+
+    if is_wet(slots[0].1, slots[0].2) {
+        if let Some((end_ts, _, _)) = slots.iter().skip(1).find(|(_, p, s)| !is_wet(*p, *s)) {
+            let ends_min = ((*end_ts - now_utc).max(15 * 60) as f64 / 60.0).round() as i32;
+            ("ending", None, Some(ends_min), (peak_mm_h * 10.0).round() / 10.0, is_snow)
+        } else {
+            ("ongoing", None, None, (peak_mm_h * 10.0).round() / 10.0, is_snow)
+        }
+    } else {
+        let start_idx = slots
+            .iter()
+            .position(|(_, p, s)| is_wet(*p, *s))
+            .unwrap_or(0);
+        let starts_min =
+            ((slots[start_idx].0 - now_utc).max(60) as f64 / 60.0).round() as i32;
+        let ends_min = slots
+            .iter()
+            .skip(start_idx + 1)
+            .find(|(_, p, s)| !is_wet(*p, *s))
+            .map(|(end_ts, _, _)| {
+                ((*end_ts - now_utc).max((starts_min as i64 + 15) * 60) as f64 / 60.0).round()
+                    as i32
+            });
+        (
+            "starting",
+            Some(starts_min),
+            ends_min,
+            (peak_mm_h * 10.0).round() / 10.0,
+            is_snow,
+        )
+    }
+}
+
+/// Estimate aurora visibility probability (%) and minimum visible geomagnetic latitude (°)
+/// from station latitude and planetary Kp index (0–9).
+pub fn aurora_visibility_pct(lat_deg: f64, kp_index: f64) -> (f64, f64) {
+    let kp = if kp_index.is_finite() {
+        kp_index.clamp(0.0, 9.0)
+    } else {
+        0.0
+    };
+    let min_lat = (66.5 - 2.3 * kp).clamp(42.0, 67.0);
+    let delta = lat_deg.abs() - min_lat;
+    let raw_prob = 100.0 / (1.0 + (-0.45 * (delta + 1.5)).exp());
+    let kp_scale = if kp < 1.0 { (kp / 1.0).max(0.15) } else { 1.0 };
+    let prob = (raw_prob * kp_scale).clamp(0.0, 99.0);
+    ((prob * 10.0).round() / 10.0, (min_lat * 10.0).round() / 10.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,5 +792,56 @@ mod tests {
         assert!(illum < 1.0);
         let full = moon_illumination_pct(947_182_440 + (14.765 * 86_400.0) as i64);
         assert!(full > 99.0);
+    }
+
+    #[test]
+    fn test_summarize_minutely15_nowcast() {
+        let now = 1_700_000_000_i64;
+        let ts: Vec<i64> = (0..8).map(|i| now + i * 900).collect();
+
+        // Dry
+        let (st, s, e, peak, snow) =
+            summarize_minutely15_nowcast(now, &ts, &[0.0; 8], &[0.0; 8]);
+        assert_eq!((st, s, e, peak, snow), ("dry", None, None, 0.0, false));
+
+        // Starting in 30 min, ending in 75 min
+        let (st, s, e, peak, snow) = summarize_minutely15_nowcast(
+            now,
+            &ts,
+            &[0.0, 0.0, 0.4, 0.6, 0.3, 0.0, 0.0, 0.0],
+            &[0.0; 8],
+        );
+        assert_eq!(st, "starting");
+        assert_eq!(s, Some(30));
+        assert_eq!(e, Some(75));
+        assert!((peak - 2.4).abs() < 1e-6);
+        assert!(!snow);
+
+        // Ending snow
+        let (st, s, e, _peak, snow) = summarize_minutely15_nowcast(
+            now,
+            &ts,
+            &[0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            &[0.1, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        );
+        assert_eq!(st, "ending");
+        assert_eq!(s, None);
+        assert_eq!(e, Some(30));
+        assert!(snow);
+
+        // Ongoing
+        let (st, s, e, _peak, _) =
+            summarize_minutely15_nowcast(now, &ts, &[0.3; 8], &[0.0; 8]);
+        assert_eq!((st, s, e), ("ongoing", None, None));
+    }
+
+    #[test]
+    fn test_aurora_visibility_pct() {
+        let (high_prob, high_min_lat) = aurora_visibility_pct(64.1, 6.0);
+        let (mid_prob, mid_min_lat) = aurora_visibility_pct(40.7, 1.0);
+        assert!(high_prob > 80.0);
+        assert!(mid_prob < 5.0);
+        assert!(high_prob > mid_prob);
+        assert!(high_min_lat < mid_min_lat);
     }
 }

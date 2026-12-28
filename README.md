@@ -2,9 +2,9 @@
 
 <img src="docs/assets/icon.png" alt="AetherCast Logo" width="96" />
 
-# AetherCast · v5.0
+# AetherCast · v5.1
 
-**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, 0–6h METAR nowcast assimilation, regional HRRR/AROME/UKMO, Home Assistant MQTT & E-Ink SVG cards, Prometheus metrics, Pro Atmospheric Workbench & interactive MCP App.**
+**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, 15-min precipitation nowcast, 0–6h METAR assimilation, Skew-T/Hodograph/Aurora, NWS alert polygons, 1-bit E-Ink PNG cards, Home Assistant MQTT & MCP Window Optimizer.**
 
 ![CI](https://github.com/GzyNYU/aethercast/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/GzyNYU/aethercast?color=10b981)
@@ -24,7 +24,7 @@
   <img src="docs/assets/social-preview.png" alt="AetherCast Social Preview & 12-City Benchmark" width="100%" />
 </p>
 
-## Live Showcase Gallery (v5.0)
+## Live Showcase Gallery (v5.1)
 
 | Cockpit + METAR Truth & Nowcast Assimilation | 850 hPa Upper-Air & WebGL Wind |
 | :---: | :---: |
@@ -36,7 +36,7 @@
 
 <p align="center">
   <img src="docs/assets/eink-card.png" alt="800x480 Monochrome E-Ink Weather Card" width="75%" /><br/>
-  <sub>Live <code>GET /api/card/city-london.svg?theme=eink</code> — ready for TRMNL, Kindle &amp; ESP32 e-paper displays</sub>
+  <sub>Live <code>GET /api/card/city-london.png?theme=eink</code> (true 1-bit Floyd-Steinberg PNG) &amp; <code>.svg</code> — ready for TRMNL, ESPHome, Kindle &amp; ESP32 e-paper displays</sub>
 </p>
 
 ## Global 12-City Benchmark (v4.0 · 7-Day ERA5 Reanalysis · 12/12 Wins vs v1)
@@ -61,7 +61,16 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 
 ---
 
-## What's New in v5.0
+## What's New in v5.1
+
+- **15-Minute Hyperlocal Precipitation Nowcast (`minutely_15`)** — Compact 4-hour rain/snow countdown bar in the Cockpit (`PrecipNowcastBar.tsx`) plus live macOS menu bar countdown badges (`☔30m` / `❄️15m`).
+- **Skew-T log-P Sounding, 0–6 km Hodograph & NOAA Aurora Watch** — True meteorological Skew-T diagram (45° isotherms, dry adiabats, parcel ascent, CAPE shading, NH wind barbs), concentric wind-shear Hodograph, and zero-key NOAA SWPC `Kp` / solar wind / aurora visibility probability.
+- **Official NWS Alert Polygons on Radar Map** — Severity-colored GeoJSON alert zones overlaid on MapLibre (`Alert Zones` toggle + count badge).
+- **True 1-Bit E-Ink PNG Rasterizer & Hardware Blueprints** — Pure-Rust `resvg` Floyd-Steinberg dithered `800×480` PNG (`GET /api/card/{city_id}.png?theme=eink`) with ready-to-flash [`esphome-aethercast-eink.yaml`](integrations/eink/esphome-aethercast-eink.yaml) & [`trmnl-plugin.json`](integrations/eink/trmnl-plugin.json).
+- **Best Outdoor Weather Window Optimizer (`CLI` / `REST` / `MCP App`)** — Ranks top-3 consensus-weighted windows over 1–7 days across 8 activities (`aethercast window`, `GET /api/window/{city_id}`, 6th MCP tool `find_best_weather_window` with interactive switcher UI card).
+- **Desktop Launch at Login** — Added native `tauri-plugin-autostart` toggle directly in the resident menu bar tray.
+
+## Highlights from v5.0
 
 - **Self-Hosted & Home Assistant Ecosystem** — Zero-config **MQTT Auto-Discovery** (`AETHERCAST_MQTT_URL`), HACS custom component blueprint ([`integrations/homeassistant/`](integrations/homeassistant/)), normalized `GET /api/ha/weather/{city_id}`, **Prometheus `/metrics`** + ready-to-import [`docs/grafana-dashboard.json`](docs/grafana-dashboard.json), and pure-Rust **Dark & 800×480 E-Ink SVG cards** (`GET /api/card/{city_id}.svg?theme=dark|eink`). See [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md).
 - **Pro Atmospheric Workbench (`Pro Lab`)** — Vertical sounding profile (`1000–300 hPa`), LCL convective cloud base, `0°C` freezing level + summit temperature lapse projections, CAPE, METAR/model `VFR / MVFR / IFR / LIFR` flight categories, 3-layer stargazing score + lunar illumination, and **Open-Meteo Marine** wave/swell/SST forecasts (`aethercast pro`, MCP `get_pro_atmosphere`, `/api/pro/city/{id}`, and `52 KB` WASM helpers).

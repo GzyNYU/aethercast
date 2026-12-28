@@ -242,16 +242,16 @@ async function main() {
     <div class="left">
       <div class="brand-row">
         <div class="icon-wrap"><img src="${iconDataUri}" alt="AetherCast" /></div>
-        <div class="badge"><span class="badge-dot"></span>v5.0 · OPEN-SOURCE · MIT</div>
+        <div class="badge"><span class="badge-dot"></span>v5.1 · OPEN-SOURCE · MIT</div>
       </div>
       <h1>AetherCast</h1>
-      <p class="subtitle">Multi-source Rust/WASM weather fusion with 0–6h METAR assimilation, Home Assistant MQTT &amp; E-Ink SVG, Pro Sounding &amp; Official MCP App.</p>
+      <p class="subtitle">Multi-source Rust/WASM weather fusion with 15-min nowcast, Skew-T &amp; Aurora, 1-bit E-Ink PNG, Home Assistant &amp; MCP Window Optimizer.</p>
       <div class="pills">
-        <span class="pill">Rust + 52KB WASM</span>
-        <span class="pill">IFS + AIFS AI + HRRR/AROME</span>
-        <span class="pill">Home Assistant &amp; E-Ink</span>
-        <span class="pill">Pro Sounding &amp; Marine</span>
-        <span class="pill">Official MCP Registry</span>
+        <span class="pill">15-Min Nowcast</span>
+        <span class="pill">Skew-T + Hodograph</span>
+        <span class="pill">Aurora &amp; Alert Zones</span>
+        <span class="pill">1-Bit E-Ink PNG</span>
+        <span class="pill">MCP Window Optimizer</span>
       </div>
       <div class="url">gzynyu.github.io/aethercast/demo/</div>
     </div>

@@ -22,84 +22,377 @@ const FLT_BADGE: Record<string, string> = {
   LIFR: 'bg-rose-500/20 text-rose-300 border-rose-400/40',
 };
 
-const SoundingSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh' | 'en' }> = ({ report, lang }) => {
+const WindBarb: React.FC<{ cx: number; cy: number; speedMs: number; dirDeg: number }> = ({
+  cx,
+  cy,
+  speedMs,
+  dirDeg,
+}) => {
+  const kt = Math.max(0, Math.round(speedMs * 1.94384));
+  const rad = ((dirDeg - 90) * Math.PI) / 180;
+  const staffLen = 22;
+  const ex = cx + Math.cos(rad) * staffLen;
+  const ey = cy + Math.sin(rad) * staffLen;
+  // Perpendicular tick vector pointing counter-clockwise (NH convention)
+  const px = -Math.sin(rad);
+  const py = Math.cos(rad);
+  const elements: React.ReactNode[] = [];
+  let rem = kt;
+  let pos = 0;
+  if (kt < 3) {
+    return (
+      <g>
+        <circle cx={cx} cy={cy} r="3.5" fill="none" stroke="#94a3b8" strokeWidth="1.2" />
+        <circle cx={cx} cy={cy} r="1.2" fill="#94a3b8" />
+      </g>
+    );
+  }
+  while (rem >= 50 && pos < 3) {
+    const f = 1 - pos * 0.24;
+    const bx1 = cx + Math.cos(rad) * (staffLen * f);
+    const by1 = cy + Math.sin(rad) * (staffLen * f);
+    const bx2 = cx + Math.cos(rad) * (staffLen * (f - 0.2));
+    const by2 = cy + Math.sin(rad) * (staffLen * (f - 0.2));
+    const tipX = bx1 + px * 8;
+    const tipY = by1 + py * 8;
+    elements.push(
+      <polygon
+        key={`p-${pos}`}
+        points={`${bx1.toFixed(1)},${by1.toFixed(1)} ${bx2.toFixed(1)},${by2.toFixed(1)} ${tipX.toFixed(1)},${tipY.toFixed(1)}`}
+        fill="#cbd5e1"
+      />
+    );
+    rem -= 50;
+    pos += 1;
+  }
+  while (rem >= 8 && pos < 5) {
+    const f = 1 - pos * 0.16;
+    const bx = cx + Math.cos(rad) * (staffLen * f);
+    const by = cy + Math.sin(rad) * (staffLen * f);
+    elements.push(
+      <line
+        key={`f-${pos}`}
+        x1={bx.toFixed(1)}
+        y1={by.toFixed(1)}
+        x2={(bx + px * 8).toFixed(1)}
+        y2={(by + py * 8).toFixed(1)}
+        stroke="#cbd5e1"
+        strokeWidth="1.3"
+      />
+    );
+    rem -= 10;
+    pos += 1;
+  }
+  if (rem >= 3 && pos < 6) {
+    const f = Math.max(0.2, 1 - pos * 0.16);
+    const bx = cx + Math.cos(rad) * (staffLen * f);
+    const by = cy + Math.sin(rad) * (staffLen * f);
+    elements.push(
+      <line
+        key="h"
+        x1={bx.toFixed(1)}
+        y1={by.toFixed(1)}
+        x2={(bx + px * 4.5).toFixed(1)}
+        y2={(by + py * 4.5).toFixed(1)}
+        stroke="#cbd5e1"
+        strokeWidth="1.2"
+      />
+    );
+  }
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r="2" fill="#e2e8f0" />
+      <line x1={cx} y1={cy} x2={ex} y2={ey} stroke="#cbd5e1" strokeWidth="1.3" />
+      {elements}
+    </g>
+  );
+};
+
+const SkewTSoundingSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh' | 'en' }> = ({
+  report,
+  lang,
+}) => {
   const levels = report.sounding;
   if (levels.length < 2) {
     return (
-      <div className="h-64 flex items-center justify-center text-sm text-slate-400">
+      <div className="h-72 flex items-center justify-center text-sm text-slate-400">
         {lang === 'zh' ? '暂无垂直探空廓线数据' : 'Vertical sounding unavailable'}
       </div>
     );
   }
+
   const w = 640;
-  const h = 290;
-  const padL = 62;
-  const padR = 28;
+  const h = 350;
+  const padL = 56;
+  const padR = 74;
   const padT = 22;
   const padB = 34;
-
-  const allT = levels.flatMap((l) => [l.temp_c, l.dew_point_c]);
-  const minT = Math.min(-55, Math.floor(Math.min(...allT) / 10) * 10);
-  const maxT = Math.max(25, Math.ceil(Math.max(...allT) / 10) * 10);
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
   const minP = 300;
   const maxP = 1000;
+  const minT = -32;
+  const maxT = 22;
+  const skewFactor = 0.52; // keeps 1000–300 hPa curves cleanly framed inside clip box
 
-  const tx = (t: number) => padL + ((t - minT) / Math.max(1, maxT - minT)) * (w - padL - padR);
-  const py = (p: number) => padT + ((Math.log(maxP) - Math.log(p)) / (Math.log(maxP) - Math.log(minP))) * (h - padT - padB);
+  const py = (p: number) =>
+    padT + ((Math.log(maxP) - Math.log(Math.max(minP, Math.min(maxP, p)))) / (Math.log(maxP) - Math.log(minP))) * plotH;
+  const tx = (t: number, p: number) => {
+    const yNorm = (padT + plotH - py(p)) / plotH; // 0 at 1000 hPa, 1 at 300 hPa
+    return padL + ((t - minT) / (maxT - minT)) * plotW + (yNorm - 0.12) * plotW * 0.52 * skewFactor;
+  };
 
   const tPath = levels
-    .map((l, i) => `${i === 0 ? 'M' : 'L'} ${tx(l.temp_c).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
+    .map((l, i) => `${i === 0 ? 'M' : 'L'} ${tx(l.temp_c, l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
     .join(' ');
   const tdPath = levels
-    .map((l, i) => `${i === 0 ? 'M' : 'L'} ${tx(l.dew_point_c).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
+    .map((l, i) => `${i === 0 ? 'M' : 'L'} ${tx(l.dew_point_c, l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
     .join(' ');
-  const zeroX = tx(0);
+
+  // Dry adiabats: θ = T_K * (1000 / p)^0.286
+  const pSamples = [1000, 925, 850, 775, 700, 600, 500, 400, 300];
+  const dryAdiabats = [-10, 10, 30, 50, 70].map((thetaC) => {
+    const thetaK = thetaC + 273.15;
+    return pSamples
+      .map((p, i) => {
+        const tC = thetaK / Math.pow(1000 / p, 0.286) - 273.15;
+        return `${i === 0 ? 'M' : 'L'} ${tx(tC, p).toFixed(1)},${py(p).toFixed(1)}`;
+      })
+      .join(' ');
+  });
+
+  // Approximate lifted surface parcel path (dry adiabat to LCL, ~6.0°C/km moist above)
+  const lclP = Math.max(400, Math.min(1000, 1000 * Math.pow(1 - (0.0065 * Math.max(0, report.lcl_cloud_base_m)) / 288.15, 5.255)));
+  const sfcThetaK = (report.surface_temp_c + 273.15) * Math.pow(1000 / Math.max(700, levels[0].pressure_hpa), 0.286);
+  const tAtLcl = sfcThetaK / Math.pow(1000 / lclP, 0.286) - 273.15;
+  const parcelAt = (p: number) => {
+    if (p >= lclP) {
+      return sfcThetaK / Math.pow(1000 / p, 0.286) - 273.15;
+    }
+    const dzKm = (8.0 * Math.log(lclP / p));
+    return tAtLcl - 5.9 * dzKm;
+  };
+  const parcelPath = levels
+    .map((l, i) => `${i === 0 ? 'M' : 'L'} ${tx(parcelAt(l.pressure_hpa), l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
+    .join(' ');
+
+  // Subtle CAPE polygon where lifted parcel exceeds environmental T
+  const capeLevels = levels.filter((l) => parcelAt(l.pressure_hpa) > l.temp_c);
+  const capePoly =
+    capeLevels.length >= 2
+      ? `M ${capeLevels.map((l) => `${tx(parcelAt(l.pressure_hpa), l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`).join(' L ')} L ${[...capeLevels]
+          .reverse()
+          .map((l) => `${tx(l.temp_c, l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
+          .join(' L ')} Z`
+      : '';
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
+    <svg data-testid="skewt-svg" viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
+      <defs>
+        <clipPath id="skewt-clip">
+          <rect x={padL} y={padT} width={plotW} height={plotH} rx="6" />
+        </clipPath>
+      </defs>
+      <rect x={padL} y={padT} width={plotW} height={plotH} rx="6" fill="rgba(2,6,23,0.45)" stroke="rgba(148,163,184,0.22)" />
+
+      {/* Horizontal log-P isobars */}
       {[1000, 925, 850, 700, 500, 300].map((p) => {
         const y = py(p);
         return (
           <g key={p}>
-            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="rgba(148,163,184,0.16)" strokeDasharray="3,4" />
-            <text x={padL - 8} y={y + 4} textAnchor="end" fill="#94a3b8" fontSize="11" fontFamily="ui-monospace,monospace">
-              {p}hPa
+            <line x1={padL} y1={y} x2={padL + plotW} y2={y} stroke="rgba(148,163,184,0.18)" />
+            <text x={padL - 8} y={y + 4} textAnchor="end" fill="#94a3b8" fontSize="10.5" fontFamily="ui-monospace,monospace">
+              {p}
             </text>
           </g>
         );
       })}
-      {zeroX >= padL && zeroX <= w - padR && (
-        <g>
-          <line x1={zeroX} y1={padT} x2={zeroX} y2={h - padB} stroke="rgba(56,189,248,0.45)" strokeDasharray="5,4" strokeWidth="1.5" />
-          <text x={zeroX + 6} y={h - padB - 8} fill="#7dd3fc" fontSize="10" fontWeight="600">
-            0°C isotherm
-          </text>
-        </g>
-      )}
-      {[-40, -20, 0, 20].filter((t) => t >= minT && t <= maxT).map((t) => (
-        <text key={t} x={tx(t)} y={h - 10} textAnchor="middle" fill="#64748b" fontSize="11" fontFamily="ui-monospace,monospace">
-          {t}°C
+
+      <g clipPath="url(#skewt-clip)">
+        {/* Dry adiabats */}
+        {dryAdiabats.map((d, i) => (
+          <path key={`da-${i}`} d={d} fill="none" stroke="rgba(251,191,36,0.16)" strokeWidth="1" strokeDasharray="4,4" />
+        ))}
+
+        {/* Skewed isotherms */}
+        {[-60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40].map((t) => {
+          const isZero = t === 0;
+          return (
+            <line
+              key={`iso-${t}`}
+              x1={tx(t, 1000)}
+              y1={py(1000)}
+              x2={tx(t, 300)}
+              y2={py(300)}
+              stroke={isZero ? 'rgba(56,189,248,0.68)' : 'rgba(148,163,184,0.15)'}
+              strokeWidth={isZero ? '1.8' : '1'}
+              strokeDasharray={isZero ? '6,4' : undefined}
+            />
+          );
+        })}
+
+        {/* CAPE shading */}
+        {capePoly && <path d={capePoly} fill="rgba(245,158,11,0.18)" />}
+
+        {/* Surface parcel curve */}
+        <path d={parcelPath} fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="3,3" opacity="0.85" />
+
+        {/* Dew point & environmental T curves */}
+        <path d={tdPath} fill="none" stroke="#34d399" strokeWidth="2.4" strokeDasharray="6,4" />
+        <path d={tPath} fill="none" stroke="#fb7185" strokeWidth="2.8" />
+
+        {levels.map((l) => (
+          <g key={`pt-${l.pressure_hpa}`}>
+            <circle cx={tx(l.temp_c, l.pressure_hpa)} cy={py(l.pressure_hpa)} r="3.2" fill="#fb7185" />
+            <circle cx={tx(l.dew_point_c, l.pressure_hpa)} cy={py(l.pressure_hpa)} r="2.8" fill="#34d399" />
+          </g>
+        ))}
+
+        {/* 0°C isotherm label */}
+        <text
+          x={Math.max(padL + 10, Math.min(padL + plotW - 60, tx(0, 760) + 6))}
+          y={py(760)}
+          fill="#7dd3fc"
+          fontSize="10"
+          fontWeight="700"
+        >
+          0°C
         </text>
-      ))}
-      <path d={tdPath} fill="none" stroke="#34d399" strokeWidth="2.4" strokeDasharray="6,4" />
-      <path d={tPath} fill="none" stroke="#fb7185" strokeWidth="2.8" />
+      </g>
+
+      {/* Bottom temperature labels at 1000 hPa */}
+      {[-30, -20, -10, 0, 10, 20, 30].map((t) => {
+        const x = tx(t, 1000);
+        if (x < padL + 8 || x > padL + plotW - 8) return null;
+        return (
+          <text key={`tx-${t}`} x={x} y={h - 12} textAnchor="middle" fill="#64748b" fontSize="10.5" fontFamily="ui-monospace,monospace">
+            {t}°C
+          </text>
+        );
+      })}
+
+      {/* Right-side wind barb staff */}
+      <line x1={padL + plotW + 36} y1={padT} x2={padL + plotW + 36} y2={padT + plotH} stroke="rgba(148,163,184,0.2)" />
       {levels.map((l) => (
-        <g key={l.pressure_hpa}>
-          <circle cx={tx(l.temp_c)} cy={py(l.pressure_hpa)} r="3.5" fill="#fb7185" />
-          <circle cx={tx(l.dew_point_c)} cy={py(l.pressure_hpa)} r="3" fill="#34d399" />
-          <text
-            x={w - padR - 4}
-            y={py(l.pressure_hpa) - 5}
-            textAnchor="end"
-            fill="rgba(148,163,184,0.8)"
-            fontSize="9.5"
-            fontFamily="ui-monospace,monospace"
-          >
-            {Math.round(l.height_m)}m · {l.wind_speed_ms.toFixed(0)}m/s
+        <g key={`wb-${l.pressure_hpa}`}>
+          <WindBarb cx={padL + plotW + 36} cy={py(l.pressure_hpa)} speedMs={l.wind_speed_ms} dirDeg={l.wind_dir_deg} />
+          <text x={w - 4} y={py(l.pressure_hpa) + 3} textAnchor="end" fill="#64748b" fontSize="8.5" fontFamily="ui-monospace,monospace">
+            {Math.round(l.wind_speed_ms)}m/s
           </text>
         </g>
       ))}
+      <text x={padL - 8} y={padT - 8} textAnchor="end" fill="#64748b" fontSize="9.5">
+        hPa
+      </text>
+      <text x={padL + plotW + 36} y={padT - 8} textAnchor="middle" fill="#64748b" fontSize="9.5">
+        Wind
+      </text>
     </svg>
+  );
+};
+
+const HodographSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh' | 'en' }> = ({ report, lang }) => {
+  const levels = [...report.sounding].sort((a, b) => b.pressure_hpa - a.pressure_hpa);
+  if (levels.length < 2) return null;
+
+  const size = 260;
+  const cx = size / 2;
+  const cy = size / 2;
+  const maxMs = Math.max(25, Math.ceil(Math.max(...levels.map((l) => l.wind_speed_ms)) / 10) * 10);
+  const scale = (size * 0.41) / maxMs;
+
+  const toUV = (ws: number, wd: number) => {
+    // Meteorological wind vector (blowing TOWARD)
+    const rad = (wd * Math.PI) / 180;
+    return { u: -ws * Math.sin(rad), v: -ws * Math.cos(rad) };
+  };
+  const pt = (u: number, v: number) => ({ x: cx + u * scale, y: cy - v * scale });
+
+  const sfc = toUV(levels[0].wind_speed_ms, levels[0].wind_dir_deg);
+  const midLvl = levels.find((l) => l.pressure_hpa === 500) ?? levels[levels.length - 1];
+  const top = toUV(midLvl.wind_speed_ms, midLvl.wind_dir_deg);
+  const shearMs = Math.hypot(top.u - sfc.u, top.v - sfc.v);
+
+  const colorForP = (p: number) =>
+    p >= 850 ? '#34d399' : p >= 700 ? '#38bdf8' : p >= 500 ? '#a78bfa' : '#fb7185';
+
+  return (
+    <div className="flex flex-col items-center">
+      <svg data-testid="hodograph-svg" viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[260px] h-auto">
+        <rect x="0" y="0" width={size} height={size} rx="14" fill="rgba(2,6,23,0.45)" stroke="rgba(148,163,184,0.18)" />
+        {[10, 20, 30, 40].filter((r) => r <= maxMs).map((r) => (
+          <g key={r}>
+            <circle cx={cx} cy={cy} r={r * scale} fill="none" stroke="rgba(148,163,184,0.16)" strokeDasharray="3,3" />
+            <text x={cx + r * scale + 2} y={cy - 3} fill="#64748b" fontSize="8.5" fontFamily="ui-monospace,monospace">
+              {r}
+            </text>
+          </g>
+        ))}
+        <line x1={12} y1={cy} x2={size - 12} y2={cy} stroke="rgba(148,163,184,0.15)" />
+        <line x1={cx} y1={12} x2={cx} y2={size - 12} stroke="rgba(148,163,184,0.15)" />
+
+        {/* 0-6 km bulk shear vector */}
+        <line
+          x1={pt(sfc.u, sfc.v).x}
+          y1={pt(sfc.u, sfc.v).y}
+          x2={pt(top.u, top.v).x}
+          y2={pt(top.u, top.v).y}
+          stroke="#fbbf24"
+          strokeWidth="1.8"
+          strokeDasharray="4,3"
+        />
+
+        {/* Altitude-colored hodograph trace */}
+        {levels.slice(0, -1).map((l, i) => {
+          const a = toUV(l.wind_speed_ms, l.wind_dir_deg);
+          const next = levels[i + 1];
+          const b = toUV(next.wind_speed_ms, next.wind_dir_deg);
+          const pa = pt(a.u, a.v);
+          const pb = pt(b.u, b.v);
+          return (
+            <line
+              key={l.pressure_hpa}
+              x1={pa.x}
+              y1={pa.y}
+              x2={pb.x}
+              y2={pb.y}
+              stroke={colorForP(l.pressure_hpa)}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+            />
+          );
+        })}
+
+        {levels.map((l) => {
+          const uv = toUV(l.wind_speed_ms, l.wind_dir_deg);
+          const pxy = pt(uv.u, uv.v);
+          const showLabel = l.pressure_hpa === 1000 || l.pressure_hpa === 700 || l.pressure_hpa === 500 || l.pressure_hpa === 300;
+          const dx = l.pressure_hpa === 1000 ? -24 : l.pressure_hpa === 700 ? -22 : 6;
+          const dy = l.pressure_hpa === 1000 ? -6 : l.pressure_hpa === 700 ? 11 : -4;
+          return (
+            <g key={`hd-${l.pressure_hpa}`}>
+              <circle cx={pxy.x} cy={pxy.y} r="3.5" fill={colorForP(l.pressure_hpa)} />
+              {showLabel && (
+                <text x={pxy.x + dx} y={pxy.y + dy} fill="#cbd5e1" fontSize="8.5" fontFamily="ui-monospace,monospace">
+                  {l.pressure_hpa}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        <text x={cx} y={14} textAnchor="middle" fill="#64748b" fontSize="9">N</text>
+        <text x={size - 10} y={cy + 3} textAnchor="end" fill="#64748b" fontSize="9">E</text>
+      </svg>
+      <div className="mt-2.5 text-center text-xs space-y-0.5 tabular-nums">
+        <div className="font-semibold text-amber-300">
+          {lang === 'zh' ? '0–6km 风切变' : '0–6 km Bulk Shear'}: {shearMs.toFixed(1)} m/s ({(shearMs * 1.94384).toFixed(0)} kt)
+        </div>
+        <div className="text-[11px] text-slate-400">
+          {lang === 'zh' ? '绿 1000–850 · 蓝 700 · 紫 500 · 红 300 hPa' : 'Green 1000–850 · Sky 700 · Violet 500 · Rose 300'}
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -244,21 +537,36 @@ export const ProWorkbenchView: React.FC = () => {
           </div>
 
           {tab === 'aviation' && (
-            <div className={cardCls}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div>
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <div className={`${cardCls} xl:col-span-2`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-sm font-bold">
+                      {lang === 'zh' ? '标准 Skew-T log-P 探空图（1000–300 hPa）' : 'Skew-T log-P Sounding (1000–300 hPa)'}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      {lang === 'zh'
+                        ? '红线 = 气温 T · 绿虚线 = 露点 Td · 橙虚线 = 气块绝热上升 · 阴影 = CAPE · 右侧 = 风羽'
+                        : 'Red T · Green dashed Td · Amber parcel ascent · CAPE shading · Wind barbs (NH)'}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30 tabular-nums">
+                    CAPE {Math.round(pro.cape_j_kg)} J/kg
+                  </span>
+                </div>
+                <SkewTSoundingSvg report={pro} lang={lang} />
+              </div>
+              <div className={cardCls}>
+                <div className="mb-3">
                   <h3 className="text-sm font-bold">
-                    {lang === 'zh' ? '垂直温湿探空廓线（1000–300 hPa）' : 'Vertical Sounding Profile (1000–300 hPa)'}
+                    {lang === 'zh' ? '0–6 km Hodograph 风矢端图' : '0–6 km Hodograph'}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    {lang === 'zh' ? '红线 = 气温 (T) · 绿虚线 = 露点 (Td) · CAPE 对流有效位能' : 'Solid red = Temperature (T) · Dashed green = Dew Point (Td)'}
+                    {lang === 'zh' ? '评估风切变强度与风暴组织化潜力' : 'Bulk wind shear & storm organization'}
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30 tabular-nums">
-                  CAPE {Math.round(pro.cape_j_kg)} J/kg
-                </span>
+                <HodographSvg report={pro} lang={lang} />
               </div>
-              <SoundingSvg report={pro} lang={lang} />
             </div>
           )}
 
@@ -348,6 +656,65 @@ export const ProWorkbenchView: React.FC = () => {
                     ? '月光较亮，建议避开月升方向或拍摄月面/广角地景'
                     : 'Elevated moonlight — favor wide-field landscapes or lunar targets.'}
                 </p>
+              </div>
+              <div className={`${cardCls} md:col-span-2`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-sm font-bold">
+                      {lang === 'zh' ? '空间天气与极光观测（NOAA SWPC 零密钥实况）' : 'Space Weather & Aurora Watch (NOAA SWPC)'}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      {pro.space_weather?.observed_at
+                        ? `${lang === 'zh' ? '观测时间' : 'Observed'}: ${pro.space_weather.observed_at} UTC`
+                        : lang === 'zh'
+                        ? '实时行星 Kp 指数、太阳风速与当地纬度极光概率估算'
+                        : 'Live planetary Kp index, solar wind & aurora probability'}
+                    </p>
+                  </div>
+                  {pro.space_weather && (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                        pro.space_weather.kp_index >= 5
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                          : 'bg-slate-800/80 text-slate-300 border-slate-700'
+                      }`}
+                    >
+                      {pro.space_weather.geomagnetic_scale} · Kp {pro.space_weather.kp_index.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                {pro.space_weather ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm tabular-nums">
+                    <div>
+                      <div className="text-xs text-slate-400">{lang === 'zh' ? 'Kp 指数 (0–9)' : 'Planetary Kp'}</div>
+                      <div className="text-2xl font-bold text-emerald-300 mt-1">{pro.space_weather.kp_index.toFixed(2)}</div>
+                      <div className="h-2 rounded-full bg-slate-800/80 overflow-hidden mt-1.5">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500"
+                          style={{ width: `${Math.min(100, (pro.space_weather.kp_index / 9) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">{lang === 'zh' ? '太阳风速' : 'Solar Wind'}</div>
+                      <div className="text-2xl font-bold text-sky-300 mt-1">
+                        {pro.space_weather.solar_wind_kms != null ? `${Math.round(pro.space_weather.solar_wind_kms)} km/s` : '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">{lang === 'zh' ? '本地极光概率' : 'Aurora Probability'}</div>
+                      <div className="text-2xl font-bold text-violet-300 mt-1">{pro.space_weather.aurora_probability_pct.toFixed(1)}%</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">{lang === 'zh' ? '最低可见纬度' : 'Min Visible Lat'}</div>
+                      <div className="text-2xl font-bold text-slate-200 mt-1">{pro.space_weather.min_aurora_lat_deg.toFixed(1)}°</div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400">
+                    {lang === 'zh' ? '暂未获取 NOAA SWPC 空间天气数据' : 'NOAA SWPC space weather feed temporarily unavailable.'}
+                  </div>
+                )}
               </div>
             </div>
           )}

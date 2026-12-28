@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'nod
 import { homedir, platform, arch } from 'node:os';
 import { join } from 'node:path';
 
-const VERSION = '5.0.0';
+const VERSION = '5.1.0';
 const REPO = 'GzyNYU/aethercast';
 
 function resolveTarget() {

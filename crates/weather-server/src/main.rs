@@ -118,6 +118,29 @@ struct CardParams {
     theme: String,
     #[serde(default = "default_card_units")]
     units: String,
+    #[serde(default)]
+    format: Option<String>,
+    #[serde(default)]
+    dither: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WindowParams {
+    #[serde(default = "default_window_activity")]
+    activity: String,
+    #[serde(default = "default_window_hours")]
+    hours: u8,
+    #[serde(default = "default_window_days")]
+    days: u8,
+}
+fn default_window_activity() -> String {
+    "hiking".to_string()
+}
+fn default_window_hours() -> u8 {
+    3
+}
+fn default_window_days() -> u8 {
+    5
 }
 fn default_card_theme() -> String {
     "dark".to_string()
@@ -200,7 +223,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/metrics", get(get_metrics))
         .route("/card/{city_id}", get(get_weather_card))
         .route("/ha/weather/{city_id}", get(get_ha_weather))
-        .route("/pro/city/{id}", get(get_pro_atmosphere));
+        .route("/pro/city/{id}", get(get_pro_atmosphere))
+        .route("/window/{city_id}", get(get_best_windows));
 
     // Mutating routes protected by optional AETHERCAST_ADMIN_TOKEN
     let protected_routes = Router::new()
@@ -340,16 +364,53 @@ async fn get_weather_card(
     State(e): State<AppState>,
     Path(city_id_raw): Path<String>,
     Query(p): Query<CardParams>,
-) -> Result<impl IntoResponse, ApiError> {
-    let city_id = city_id_raw.strip_suffix(".svg").unwrap_or(&city_id_raw);
+) -> Result<Response, ApiError> {
+    let want_png = city_id_raw.ends_with(".png")
+        || p.format
+            .as_deref()
+            .is_some_and(|f| f.eq_ignore_ascii_case("png"));
+    let city_id = city_id_raw
+        .strip_suffix(".svg")
+        .or_else(|| city_id_raw.strip_suffix(".png"))
+        .unwrap_or(&city_id_raw);
     let rep = e.fetch_city_weather(city_id, 5, false).await?;
     let svg = card::render_weather_card_svg(&rep, &p.theme, &p.units);
+
+    if want_png {
+        let dither_1bit = match p.dither.as_deref() {
+            Some(d) if d.eq_ignore_ascii_case("none") || d.eq_ignore_ascii_case("false") => false,
+            Some(d) if d.eq_ignore_ascii_case("1bit") || d.eq_ignore_ascii_case("true") => true,
+            _ => p.theme.eq_ignore_ascii_case("eink"),
+        };
+        let png_bytes = card::render_weather_card_png(&svg, dither_1bit)?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "public, max-age=300"),
+            ],
+            png_bytes,
+        )
+            .into_response());
+    }
+
     Ok((
         [
             (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
             (header::CACHE_CONTROL, "public, max-age=300"),
         ],
         svg,
+    )
+        .into_response())
+}
+
+async fn get_best_windows(
+    State(e): State<AppState>,
+    Path(city_id): Path<String>,
+    Query(p): Query<WindowParams>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(
+        e.find_best_weather_windows(&city_id, &p.activity, p.hours, p.days)
+            .await?,
     ))
 }
 

@@ -1,4 +1,4 @@
-use crate::types::{MetarObservation, RadarFrame, RadarFrames, WeatherAlert};
+use crate::types::{MetarObservation, RadarFrame, RadarFrames, SpaceWeatherSnapshot, WeatherAlert};
 use anyhow::{anyhow, Result};
 use chrono::DateTime;
 use reqwest::Client;
@@ -70,6 +70,8 @@ struct NwsResp {
 #[derive(Debug, Deserialize)]
 struct NwsFeature {
     properties: NwsAlertProps,
+    #[serde(default)]
+    geometry: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -126,6 +128,7 @@ pub async fn fetch_noaa_nws_alerts(client: &Client, lat: f64, lon: f64) -> Vec<W
                     .expires
                     .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
                     .map(|d| d.timestamp()),
+                geometry_geojson: f.geometry,
             }
         })
         .collect()
@@ -365,6 +368,7 @@ pub fn parse_meteoalarm_atom(xml: &str, max_items: usize) -> Vec<WeatherAlert> {
             description,
             effective_utc,
             expires_utc,
+            geometry_geojson: None,
         });
         if alerts.len() >= max_items {
             break;
@@ -461,7 +465,105 @@ pub async fn fetch_jma_japan_alerts(client: &Client, lat: f64, lon: f64) -> Vec<
             .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
             .map(|d| d.timestamp()),
         expires_utc: None,
+        geometry_geojson: None,
     }]
+}
+
+/// Parse NOAA SWPC planetary Kp JSON array into `(kp_index, observed_at)`.
+fn parse_swpc_kp_json(val: &serde_json::Value) -> Option<(f64, String)> {
+    let arr = val.as_array()?;
+    for item in arr.iter().rev() {
+        let kp_val = item.get("Kp").or_else(|| item.get("kp"));
+        let kp_num = kp_val.and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+        });
+        if let Some(kp) = kp_num {
+            if kp.is_finite() {
+                let ts = item
+                    .get("time_tag")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                return Some((kp.clamp(0.0, 9.0), ts));
+            }
+        }
+    }
+    None
+}
+
+/// Parse NOAA SWPC 1-minute real-time solar wind JSON array for latest finite `proton_speed` (km/s).
+fn parse_swpc_solar_wind_json(val: &serde_json::Value) -> Option<f64> {
+    let arr = val.as_array()?;
+    for item in arr.iter().rev().take(30) {
+        let speed = item.get("proton_speed").and_then(|v| v.as_f64());
+        if let Some(s) = speed {
+            if s.is_finite() && s > 0.0 {
+                return Some((s * 10.0).round() / 10.0);
+            }
+        }
+    }
+    None
+}
+
+/// Zero-key NOAA SWPC real-time space weather & aurora visibility estimator.
+pub async fn fetch_noaa_space_weather(client: &Client, lat: f64) -> Option<SpaceWeatherSnapshot> {
+    let kp_fut = tokio::time::timeout(
+        std::time::Duration::from_millis(2500),
+        client
+            .get("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
+            .send(),
+    );
+    let wind_fut = tokio::time::timeout(
+        std::time::Duration::from_millis(2500),
+        client
+            .get("https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json")
+            .send(),
+    );
+    let (kp_res, wind_res) = tokio::join!(kp_fut, wind_fut);
+
+    let kp_resp = kp_res.ok()?.ok()?;
+    if !kp_resp.status().is_success() {
+        return None;
+    }
+    let kp_json: serde_json::Value = kp_resp.json().await.ok()?;
+    let (kp_index, observed_at) = parse_swpc_kp_json(&kp_json)?;
+
+    let solar_wind_kms = match wind_res {
+        Ok(Ok(resp)) if resp.status().is_success() => resp
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| parse_swpc_solar_wind_json(&v)),
+        _ => None,
+    };
+
+    let geomagnetic_scale = if kp_index >= 9.0 {
+        "G5"
+    } else if kp_index >= 8.0 {
+        "G4"
+    } else if kp_index >= 7.0 {
+        "G3"
+    } else if kp_index >= 6.0 {
+        "G2"
+    } else if kp_index >= 5.0 {
+        "G1"
+    } else {
+        "G0"
+    }
+    .to_string();
+
+    let (aurora_probability_pct, min_aurora_lat_deg) =
+        weather_math::aurora_visibility_pct(lat, kp_index);
+
+    Some(SpaceWeatherSnapshot {
+        kp_index: (kp_index * 100.0).round() / 100.0,
+        geomagnetic_scale,
+        solar_wind_kms,
+        aurora_probability_pct,
+        min_aurora_lat_deg,
+        observed_at,
+    })
 }
 
 /// Unified global severe weather alert dispatcher:
@@ -525,5 +627,39 @@ mod tests {
         assert_eq!(meteoalarm_slug("GB"), Some("united-kingdom"));
         assert_eq!(meteoalarm_slug("ch"), Some("switzerland"));
         assert_eq!(meteoalarm_slug("US"), None);
+    }
+
+    #[test]
+    fn test_parse_swpc_and_nws_polygon_fixtures() {
+        let kp_val: serde_json::Value = serde_json::from_str(
+            r#"[
+              {"time_tag":"2026-12-27T18:00:00","Kp":2.00},
+              {"time_tag":"2026-12-27T21:00:00","Kp":5.33}
+            ]"#,
+        )
+        .unwrap();
+        let (kp, ts) = parse_swpc_kp_json(&kp_val).unwrap();
+        assert!((kp - 5.33).abs() < 1e-6);
+        assert_eq!(ts, "2026-12-27T21:00:00");
+
+        let wind_val: serde_json::Value = serde_json::from_str(
+            r#"[
+              {"proton_speed":410.5},
+              {"proton_speed":null},
+              {"proton_speed":512.34}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(parse_swpc_solar_wind_json(&wind_val), Some(512.3));
+
+        let nws: NwsResp = serde_json::from_str(
+            r#"{"features":[{
+              "properties":{"event":"Flood Advisory","severity":"Moderate","headline":"Flooding"},
+              "geometry":{"type":"Polygon","coordinates":[[[-74.0,40.7],[-73.9,40.7],[-73.9,40.8],[-74.0,40.7]]]}
+            }]}"#,
+        )
+        .unwrap();
+        let f = nws.features.unwrap().pop().unwrap();
+        assert_eq!(f.geometry.unwrap()["type"], "Polygon");
     }
 }

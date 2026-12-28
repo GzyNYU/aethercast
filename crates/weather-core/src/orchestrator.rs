@@ -1,24 +1,25 @@
 use crate::backtest::{reconcile_city_snapshots, run_historical_backtest};
 use crate::fusion::{apply_metar_nowcast_assimilation, evaluate_custom_rules, fuse_forecasts};
-use crate::planner::build_trip_plan;
+use crate::planner::{build_trip_plan, find_best_weather_windows as compute_best_windows};
 use crate::providers::aux_feeds::{
     fetch_global_alerts, fetch_nearest_metar, fetch_rainviewer_frames,
 };
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
-    fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_open_meteo_batch,
-    fetch_pro_atmosphere, fetch_spatial_field_grid, model_param_for_provider_id,
-    regional_model_applies, search_cities,
+    fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_minutely15_nowcast,
+    fetch_open_meteo_batch, fetch_pro_atmosphere, fetch_spatial_field_grid,
+    model_param_for_provider_id, regional_model_applies, search_cities,
 };
 use crate::providers::{build_default_providers, FetchContext, ProviderMeta, WeatherProvider};
 use crate::resilience::ResilienceHub;
 use crate::route::build_route_weather_report;
 use crate::storage::Storage;
 use crate::types::{
-    mask_secret, BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProAtmosphereReport,
-    ProviderConfigUpdate, ProviderForecast, ProviderRunStatus, ProviderTelemetry, RadarFrames,
-    RouteWeatherReport, RouteWeatherRequest, SnapshotVerificationReport, SpatialWeatherGrid,
-    TriggeredCustomAlert, TripPlanReport, TripPlanRequest,
+    mask_secret, BacktestReport, BestWindowReport, City, CustomAlertRule, FusedWeatherReport,
+    ProAtmosphereReport, ProviderConfigUpdate, ProviderForecast, ProviderRunStatus,
+    ProviderTelemetry, RadarFrames, RouteWeatherReport, RouteWeatherRequest,
+    SnapshotVerificationReport, SpatialWeatherGrid, TriggeredCustomAlert, TripPlanReport,
+    TripPlanRequest,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -288,6 +289,7 @@ impl WeatherEngine {
                 Duration::from_millis(2200),
                 fetch_nearest_metar(&aux_client, aux_lat, aux_lon),
             );
+            let nowcast_f = fetch_minutely15_nowcast(&aux_client, aux_lat, aux_lon);
             let ens_key = format!("ens:{:.2}:{:.2}:{}", aux_lat, aux_lon, ens_days);
             let ens_f = async {
                 if !force_refresh {
@@ -307,12 +309,14 @@ impl WeatherEngine {
                 }
                 res
             };
-            let (aqi_r, nws_r, metar_r, ens_snap) = tokio::join!(aqi_f, nws_f, metar_f, ens_f);
+            let (aqi_r, nws_r, metar_r, ens_snap, precip_nowcast) =
+                tokio::join!(aqi_f, nws_f, metar_f, ens_f, nowcast_f);
             (
                 aqi_r.unwrap_or_else(|_| Err(anyhow!("AQI timeout"))),
                 nws_r.unwrap_or_default(),
                 metar_r.ok().flatten(),
                 ens_snap,
+                precip_nowcast,
             )
         });
 
@@ -591,6 +595,7 @@ impl WeatherEngine {
                             metar_observation: None,
                             nowcast_assimilation: None,
                             ensemble: None,
+                            precip_nowcast: None,
                         });
                     }
                 }
@@ -616,9 +621,9 @@ impl WeatherEngine {
             return Err(anyhow!("Fusion produced empty timeline"));
         }
 
-        let (aqi_res, nws_alerts, metar_obs, ensemble) = aux_handle
+        let (aqi_res, nws_alerts, metar_obs, ensemble, precip_nowcast) = aux_handle
             .await
-            .unwrap_or((Err(anyhow!("aux join failed")), vec![], None, None));
+            .unwrap_or((Err(anyhow!("aux join failed")), vec![], None, None, None));
         let aqi = aqi_res.ok();
 
         let nowcast_assimilation = metar_obs.as_ref().and_then(|metar| {
@@ -653,6 +658,7 @@ impl WeatherEngine {
             metar_observation: metar_obs,
             nowcast_assimilation,
             ensemble,
+            precip_nowcast,
         };
 
         if let Some(ref mut cb) = on_progress {
@@ -766,6 +772,30 @@ impl WeatherEngine {
         .ok()
         .flatten();
         fetch_pro_atmosphere(&self.client, city, metar.as_ref()).await
+    }
+
+    pub async fn find_best_weather_windows(
+        &self,
+        city_id: &str,
+        activity: &str,
+        duration_hours: u8,
+        days: u8,
+    ) -> Result<BestWindowReport> {
+        let report = self.fetch_city_weather(city_id, days.clamp(1, 7), false).await?;
+        Ok(compute_best_windows(&report, activity, duration_hours, days))
+    }
+
+    pub async fn find_best_weather_windows_for_city(
+        &self,
+        city: &City,
+        activity: &str,
+        duration_hours: u8,
+        days: u8,
+    ) -> Result<BestWindowReport> {
+        let report = self
+            .fetch_fused_weather(city, days.clamp(1, 7), false, None::<fn(FusedWeatherReport)>)
+            .await?;
+        Ok(compute_best_windows(&report, activity, duration_hours, days))
     }
 
     /// Background alert patrol used by Tauri Desktop timer to check custom alert rules across cities.

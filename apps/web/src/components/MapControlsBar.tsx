@@ -1,5 +1,5 @@
 import React from 'react';
-import { Cloud, Radar, Wind } from 'lucide-react';
+import { Cloud, Radar, ShieldAlert, Wind } from 'lucide-react';
 import type { AtmosphericLevel, City } from '../lib/types';
 import { cityDisplayName } from '../lib/units';
 
@@ -20,6 +20,9 @@ interface MapControlsBarProps {
   setShowIsobars: React.Dispatch<React.SetStateAction<boolean>>;
   showThermal: boolean;
   setShowThermal: React.Dispatch<React.SetStateAction<boolean>>;
+  showAlertPolygons: boolean;
+  setShowAlertPolygons: React.Dispatch<React.SetStateAction<boolean>>;
+  alertPolygonCount: number;
   hasSatelliteFrames: boolean;
   cities: City[];
   lang: 'zh' | 'en';
@@ -41,6 +44,9 @@ export const MapControlsBar: React.FC<MapControlsBarProps> = ({
   setShowIsobars,
   showThermal,
   setShowThermal,
+  showAlertPolygons,
+  setShowAlertPolygons,
+  alertPolygonCount,
   hasSatelliteFrames,
   cities,
   lang,
@@ -144,6 +150,23 @@ export const MapControlsBar: React.FC<MapControlsBarProps> = ({
       }`}
     >
       {lang === 'zh' ? '气温场' : 'Thermal'}
+    </button>
+
+    <button
+      onClick={() => setShowAlertPolygons((v) => !v)}
+      className={`px-2.5 py-1 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
+        showAlertPolygons
+          ? 'bg-rose-500/20 text-rose-300 border-rose-400/45'
+          : 'glass-card text-slate-400'
+      }`}
+    >
+      <ShieldAlert className="w-3.5 h-3.5" />
+      {lang === 'zh' ? '预警区' : 'Alert Zones'}
+      {alertPolygonCount > 0 && (
+        <span className="ml-0.5 px-1.5 py-0 rounded-full text-[10px] bg-rose-500/35 text-rose-100 tabular-nums">
+          {alertPolygonCount}
+        </span>
+      )}
     </button>
 
     <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto pb-0.5 w-full sm:w-auto">

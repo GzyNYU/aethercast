@@ -10,6 +10,8 @@ use tauri::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
+use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
 #[cfg(desktop)]
@@ -87,11 +89,29 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
             &report.city.name
         };
         let t_str = format_tray_temp(report.current.temp_c, unit);
+        let precip_badge = match report.precip_nowcast.as_ref() {
+            Some(nc) if nc.status == "starting" => {
+                if let Some(m) = nc.starts_in_min {
+                    if m <= 120 {
+                        let icon = if nc.is_snow { "❄️" } else { "☔" };
+                        format!(" · {icon}{m}m")
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                }
+            }
+            Some(nc) if nc.status == "ongoing" || nc.status == "ending" => {
+                if nc.is_snow { " · ❄️".to_string() } else { " · ☔".to_string() }
+            }
+            _ => String::new(),
+        };
         let has_alert = !report.alerts.is_empty() || !report.custom_alerts.is_empty();
         let title = if has_alert {
-            format!("{} {} ⚠️", city_label, t_str)
+            format!("{} {}{} ⚠️", city_label, t_str, precip_badge)
         } else {
-            format!("{} {}", city_label, t_str)
+            format!("{} {}{}", city_label, t_str, precip_badge)
         };
         let _ = tray.set_title(Some(&title));
 
@@ -143,6 +163,12 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
             } else if let Some(ca) = report.custom_alerts.first() {
                 let msg = if lang == "zh" { &ca.message_zh } else { &ca.message_en };
                 format!("⚠️ {}", msg)
+            } else if let Some(nc) = report.precip_nowcast.as_ref().filter(|n| n.status != "dry") {
+                if lang == "zh" {
+                    format!("{} {}", if nc.is_snow { "❄️" } else { "☔" }, nc.headline_zh)
+                } else {
+                    format!("{} {}", if nc.is_snow { "❄️" } else { "☔" }, nc.headline_en)
+                }
             } else if lang == "zh" {
                 "当前无生效气象预警".to_string()
             } else {
@@ -496,6 +522,9 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
     let mini_item = MenuItem::with_id(app, "mini_mode", "Toggle Mini Widget (420×720)", true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", "Refresh Forecast Now", true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
+    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart_item = CheckMenuItem::with_id(app, "launch_at_login", "Launch at Login", true, autostart_on, None::<&str>)?;
+    let autostart_menu_handle = autostart_item.clone();
     let keep_item = CheckMenuItem::with_id(app, "keep_in_tray", "Keep in Menu Bar on Close", true, true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit AetherCast", true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -511,6 +540,7 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
             &mini_item,
             &refresh_item,
             &sep2,
+            &autostart_item,
             &keep_item,
             &quit_item,
         ],
@@ -529,9 +559,9 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
 
     let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
         .menu(&menu)
-        .tooltip("AetherCast · Weather Visualizer v5.0")
+        .tooltip("AetherCast · Weather Visualizer v5.1")
         .title("AetherCast")
-        .on_menu_event(|app, event| match event.id.as_ref() {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.unminimize();
@@ -609,6 +639,16 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
             }
             "refresh" => {
                 let _ = app.emit("tray-refresh-requested", ());
+            }
+            "launch_at_login" => {
+                let manager = app.autolaunch();
+                let currently_on = manager.is_enabled().unwrap_or(false);
+                let _ = if currently_on {
+                    manager.disable()
+                } else {
+                    manager.enable()
+                };
+                let _ = autostart_menu_handle.set_checked(manager.is_enabled().unwrap_or(!currently_on));
             }
             "keep_in_tray" => {
                 if let Some(handles) = app.try_state::<TrayMenuHandles>() {
@@ -727,6 +767,10 @@ pub fn run() {
         .plugin(tauri_plugin_haptics::init());
     #[cfg(desktop)]
     let builder = builder
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let keep = window

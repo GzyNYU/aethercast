@@ -1,4 +1,5 @@
 import initWasm, {
+  wasm_aurora_visibility_pct,
   wasm_cqr_interval_p10,
   wasm_cqr_interval_p90,
   wasm_dew_point_c,
@@ -9,6 +10,7 @@ import initWasm, {
   wasm_lead_time_factor,
   wasm_mad_z_scores,
   wasm_median,
+  wasm_minutely15_peak_mm_h,
   wasm_moon_illumination_pct,
   wasm_nowcast_nudge_delta,
   wasm_quantile,
@@ -336,4 +338,24 @@ export function moonIlluminationPct(unixTs: number): number {
   const days = (unixTs - ref) / 86400;
   const phase = (((days % synodic) + synodic) % synodic) / synodic;
   return Math.max(0, Math.min(100, (1 - Math.cos(2 * Math.PI * phase)) * 50));
+}
+
+export function auroraVisibilityPct(latDeg: number, kpIndex: number): [number, number] {
+  if (wasmReady) {
+    const out = wasm_aurora_visibility_pct(latDeg, kpIndex);
+    return [out[0] ?? 0, out[1] ?? 66.5];
+  }
+  const kp = Number.isFinite(kpIndex) ? Math.max(0, Math.min(9, kpIndex)) : 0;
+  const minLat = Math.max(42, Math.min(67, 66.5 - 2.3 * kp));
+  const delta = Math.abs(latDeg) - minLat;
+  const raw = 100 / (1 + Math.exp(-0.45 * (delta + 1.5)));
+  const scale = kp < 1 ? Math.max(0.15, kp) : 1;
+  const prob = Math.max(0, Math.min(99, raw * scale));
+  return [Math.round(prob * 10) / 10, Math.round(minLat * 10) / 10];
+}
+
+export function minutely15PeakMmH(precipMm: number[]): number {
+  if (!precipMm.length) return 0;
+  if (wasmReady) return wasm_minutely15_peak_mm_h(new Float64Array(precipMm));
+  return Math.max(0, ...precipMm.filter((v) => Number.isFinite(v) && v >= 0)) * 4;
 }

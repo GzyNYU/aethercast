@@ -1,0 +1,28 @@
+# ESPHome blueprint for Waveshare 7.5" (800x480) monochrome E-Ink display
+# Pulls true 1-bit Floyd-Steinberg dithered PNG directly from AetherCast weather-server.
+
+substitutions:
+  aethercast_url: "http://aethercast.local:8787"
+  city_id: "city-london"
+  units: "metric" # or imperial
+
+online_image:
+  - id: aethercast_eink_card
+    url: "${aethercast_url}/api/card/${city_id}.png?theme=eink&units=${units}"
+    type: BINARY
+    format: PNG
+    update_interval: 15min
+    on_download_finished:
+      - component.update: eink_display
+
+display:
+  - platform: waveshare_epaper
+    id: eink_display
+    model: 7.50inv2
+    cs_pin: GPIO15
+    dc_pin: GPIO27
+    busy_pin: GPIO25
+    reset_pin: GPIO26
+    update_interval: never
+    lambda: |-
+      it.image(0, 0, id(aethercast_eink_card));

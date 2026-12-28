@@ -1,6 +1,6 @@
-# AetherCast v5.0.0 — Community Launch Kit
+# AetherCast v5.1.0 — Community Launch Kit
 
-Ready-to-publish drafts referencing verified **v5.0.0** benchmark, live METAR assimilation, and **independent `+6h` out-of-sample airport METAR verification** results from [`docs/BENCHMARKS.md`](BENCHMARKS.md).
+Ready-to-publish drafts referencing verified **v5.1.0** benchmark, live METAR assimilation, and **independent `+6h` out-of-sample airport METAR verification** results from [`docs/BENCHMARKS.md`](BENCHMARKS.md).
 
 ## Quick One-Click Submit Links
 
@@ -28,13 +28,14 @@ Attach screenshots from [`docs/assets/`](assets/):
 `Show HN: AetherCast – Open-source Rust/WASM weather fusion with Home Assistant, E-Ink & MCP App`
 
 **Body:**
-> I built AetherCast v5.0 (MIT, Rust + 52 KB WASM + Tauri v2 + React 19) to stop guessing which weather app is lying when forecasts disagree — and to give self-hosters, AI agents, and pilots/hikers a zero-key local alternative.
+> I built AetherCast v5.1 (MIT, Rust + 54 KB WASM + Tauri v2 + React 19) to stop guessing which weather app is lying when forecasts disagree — and to give self-hosters, AI agents, and pilots/hikers a zero-key local alternative.
 >
 > What's inside:
-> - Global + auto-enabled regional NWP (ECMWF IFS, ECMWF AIFS AI, GFS, ICON, JMA, GEM, MET Norway + HRRR 3 km, AROME 2 km, UKMO) + 51-member ECMWF IFS ensemble
+> - Global + auto-enabled regional NWP (ECMWF IFS, ECMWF AIFS AI, GFS, ICON, JMA, GEM, MET Norway + HRRR 3 km, AROME 2 km, UKMO) + 51-member ECMWF IFS ensemble + **15-min precipitation nowcast (`minutely_15`)**
 > - MAD gating + Huber fusion + 24h Fourier diurnal bias + lead-time AI/physics tilt + hybrid CQR & PAV isotonic calibration + **0–6h METAR nowcast assimilation**
-> - **v5.0 Self-Hosted & Home Assistant**: MQTT Auto-Discovery, HACS blueprint, Prometheus `/metrics` + Grafana dashboard, and pure-Rust **Dark & 800×480 E-Ink SVG cards** (`/api/card/:city.svg?theme=eink`)
-> - **v5.0 Pro Atmospheric Workbench**: 1000–300 hPa vertical sounding, LCL cloud base, 0°C freezing level, VFR/MVFR/IFR/LIFR flight category, 3-layer stargazing score & Open-Meteo Marine swell/waves
+> - **Self-Hosted & E-Ink Hardware**: MQTT Auto-Discovery, HACS blueprint, Prometheus `/metrics` + Grafana dashboard, pure-Rust **Dark & 800×480 E-Ink SVG + true 1-bit Floyd-Steinberg PNG** (`/api/card/:city.png?theme=eink`), ESPHome & TRMNL templates
+> - **Pro Atmospheric Workbench**: **Skew-T log-P sounding + 0–6 km Hodograph**, LCL cloud base, 0°C freezing level, VFR/MVFR/IFR/LIFR, **NOAA SWPC aurora Kp & solar wind**, NWS GeoJSON alert polygons & Open-Meteo Marine swell
+> - **MCP Window Optimizer**: 6th tool `find_best_weather_window` ranking optimal outdoor windows across 8 activities with interactive SEP-1865 cards
 >
 > Verified accuracy:
 > - 12-city 7-day ERA5 benchmark: **0.518°C MAE / 0.527 CRPS** (-37.6% vs static median, -16.2% vs ECMWF IFS `0.618°C`, **12/12** cities improved)

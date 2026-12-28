@@ -8,14 +8,17 @@ import type {
   FusedWeatherReport,
   LeadTimeModelCurve,
   MarineSnapshot,
+  PrecipNowcastSummary,
   ProAtmosphereReport,
   RadarFrames,
   RouteWaypointWeather,
   RouteWeatherReport,
   RouteWeatherRequest,
   SoundingLevel,
+  SpaceWeatherSnapshot,
   SpatialGridPoint,
   SpatialWeatherGrid,
+  WeatherAlert,
   WeatherCategory,
 } from './types';
 
@@ -39,6 +42,7 @@ function regionalModelApplies(id: string, lat: number, lon: number): boolean {
 }
 
 import {
+  auroraVisibilityPct,
   cqrInterval,
   dewPointC,
   feelsLikeC,
@@ -46,6 +50,7 @@ import {
   leadTimeWeightFactor,
   madZScores,
   median,
+  minutely15PeakMmH,
   moonIlluminationPct,
   quantile,
   stargazingScore,
@@ -152,15 +157,107 @@ export const liveWebEngine = {
     const modelsCsv = activeModels.map((m) => m.param).join(',');
     const fcUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index,cloud_cover&models=${modelsCsv}&wind_speed_unit=ms&precipitation_unit=mm&temperature_unit=celsius&timezone=auto&forecast_days=${d}&timeformat=unixtime`;
     const ensUrl = `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=temperature_2m&models=ecmwf_ifs025&forecast_days=${d}&timeformat=unixtime`;
+    const m15Url = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&minutely_15=precipitation,snowfall,weather_code&forecast_minutely_15=16&timeformat=unixtime`;
+    const isUs = city.lat >= 18 && city.lat <= 72 && city.lon >= -170 && city.lon <= -65;
+    const nwsUrl = isUs
+      ? `https://api.weather.gov/alerts/active?point=${city.lat.toFixed(4)},${city.lon.toFixed(4)}`
+      : null;
 
-    const [fcRes, ensRes] = await Promise.all([
+    const [fcRes, ensRes, m15Res, nwsRes] = await Promise.all([
       fetch(fcUrl),
       fetch(ensUrl).catch(() => null),
+      fetch(m15Url).catch(() => null),
+      nwsUrl ? fetch(nwsUrl, { headers: { Accept: 'application/geo+json' } }).catch(() => null) : Promise.resolve(null),
     ]);
     if (!fcRes.ok) throw new Error(`Open-Meteo HTTP ${fcRes.status}`);
     const fcJson = await fcRes.json();
     const h: Record<string, (number | null)[]> = fcJson.hourly ?? {};
     const times = (h.time ?? []).map((t) => Number(t));
+
+    let precipNowcast: PrecipNowcastSummary | null = null;
+    if (m15Res && m15Res.ok) {
+      try {
+        const mj = await m15Res.json();
+        const mb = mj.minutely_15 ?? {};
+        const mt: number[] = (mb.time ?? []).map(Number);
+        const mp: number[] = mb.precipitation ?? [];
+        const ms: number[] = mb.snowfall ?? [];
+        const mc: number[] = mb.weather_code ?? [];
+        const nowEpoch = Math.floor(Date.now() / 1000);
+        const pts = mt
+          .map((ts, idx) => ({
+            timestamp: ts,
+            precip_mm: round(Math.max(0, Number(mp[idx] ?? 0)), 2),
+            snowfall_cm: round(Math.max(0, Number(ms[idx] ?? 0)), 2),
+            weather_code: Number(mc[idx] ?? 0),
+          }))
+          .filter((p) => p.timestamp >= nowEpoch - 900)
+          .slice(0, 16);
+        if (pts.length) {
+          const isWet = (p: (typeof pts)[number]) => p.precip_mm >= 0.05 || p.snowfall_cm >= 0.02;
+          const anyWet = pts.some(isWet);
+          const isSnow = pts.some((p) => p.snowfall_cm >= 0.02);
+          const peakMmH = round(Math.max(minutely15PeakMmH(pts.map((p) => p.precip_mm)), Math.max(...pts.map((p) => p.snowfall_cm * 10 * 4))), 1);
+          let status = 'dry';
+          let startsIn: number | null = null;
+          let endsIn: number | null = null;
+          let headlineEn = 'Dry for the next 4 hours';
+          let headlineZh = '未来 4 小时无明显降水';
+          const kindEn = isSnow ? 'Snow' : 'Rain';
+          const kindZh = isSnow ? '降雪' : '降雨';
+          if (anyWet) {
+            if (isWet(pts[0])) {
+              const endPt = pts.slice(1).find((p) => !isWet(p));
+              if (endPt) {
+                status = 'ending';
+                endsIn = Math.max(15, Math.round((endPt.timestamp - nowEpoch) / 60));
+                headlineEn = `${kindEn} ongoing, easing in ~${endsIn} min (peak ${peakMmH.toFixed(1)} mm/h)`;
+                headlineZh = `正在${kindZh}，约 ${endsIn} 分钟后转停（峰值 ${peakMmH.toFixed(1)} mm/h）`;
+              } else {
+                status = 'ongoing';
+                headlineEn = `${kindEn} expected through the next 4 hours (peak ${peakMmH.toFixed(1)} mm/h)`;
+                headlineZh = `未来 4 小时持续${kindZh}（峰值 ${peakMmH.toFixed(1)} mm/h）`;
+              }
+            } else {
+              const sIdx = pts.findIndex(isWet);
+              startsIn = Math.max(1, Math.round((pts[sIdx].timestamp - nowEpoch) / 60));
+              const endPt = pts.slice(sIdx + 1).find((p) => !isWet(p));
+              if (endPt) endsIn = Math.max(startsIn + 15, Math.round((endPt.timestamp - nowEpoch) / 60));
+              status = 'starting';
+              headlineEn = endsIn
+                ? `${kindEn} starting in ~${startsIn} min, easing in ~${endsIn} min (peak ${peakMmH.toFixed(1)} mm/h)`
+                : `${kindEn} starting in ~${startsIn} min (peak ${peakMmH.toFixed(1)} mm/h)`;
+              headlineZh = endsIn
+                ? `约 ${startsIn} 分钟后开始${kindZh}，约 ${endsIn} 分钟后转停（峰值 ${peakMmH.toFixed(1)} mm/h）`
+                : `约 ${startsIn} 分钟后开始${kindZh}（峰值 ${peakMmH.toFixed(1)} mm/h）`;
+            }
+          }
+          precipNowcast = { points: pts, status, starts_in_min: startsIn, ends_in_min: endsIn, peak_mm_h: peakMmH, is_snow: isSnow, headline_en: headlineEn, headline_zh: headlineZh };
+        }
+      } catch {
+        precipNowcast = null;
+      }
+    }
+
+    let alerts: WeatherAlert[] = [];
+    if (nwsRes && nwsRes.ok) {
+      try {
+        const nj = await nwsRes.json();
+        const feats: any[] = Array.isArray(nj.features) ? nj.features : [];
+        alerts = feats.map((f) => ({
+          source: 'NOAA / NWS',
+          event: f.properties?.event ?? 'Weather Alert',
+          severity: f.properties?.severity ?? 'Moderate',
+          headline: f.properties?.headline ?? '',
+          description: f.properties?.description ?? '',
+          effective_utc: f.properties?.effective ? Math.floor(Date.parse(f.properties.effective) / 1000) : null,
+          expires_utc: f.properties?.expires ? Math.floor(Date.parse(f.properties.expires) / 1000) : null,
+          geometry_geojson: f.geometry ?? null,
+        }));
+      } catch {
+        alerts = [];
+      }
+    }
 
     let ensemble: EnsembleSnapshot | null = null;
     if (ensRes && ensRes.ok) {
@@ -355,7 +452,7 @@ export const liveWebEngine = {
       hourly,
       daily,
       aqi: null,
-      alerts: [],
+      alerts,
       custom_alerts: [],
       divergence_alerts: [],
       provider_statuses: activeModels.map((m) => ({
@@ -377,6 +474,7 @@ export const liveWebEngine = {
       metar_observation: null,
       nowcast_assimilation: null,
       ensemble,
+      precip_nowcast: precipNowcast,
     };
   },
 
@@ -702,9 +800,16 @@ export const liveWebEngine = {
     ];
     const fcUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=${vars.join(',')}&wind_speed_unit=ms&forecast_days=1&timeformat=unixtime`;
     const marineUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction,sea_surface_temperature&forecast_days=1&timeformat=unixtime`;
-    const [fcRes, marineRes] = await Promise.all([
+    const fetchWithTimeout = (url: string, ms = 2500) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), ms);
+      return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+    };
+    const [fcRes, marineRes, kpRes, windRes] = await Promise.all([
       fetch(fcUrl),
-      fetch(marineUrl).catch(() => null),
+      fetchWithTimeout(marineUrl, 3000).catch(() => null),
+      fetchWithTimeout('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', 2500).catch(() => null),
+      fetchWithTimeout('https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json', 2500).catch(() => null),
     ]);
     if (!fcRes.ok) throw new Error(`Pro sounding HTTP ${fcRes.status}`);
     const h: Record<string, (number | null)[]> = (await fcRes.json()).hourly ?? {};
@@ -760,6 +865,36 @@ export const liveWebEngine = {
         marine = null;
       }
     }
+    let spaceWeather: SpaceWeatherSnapshot | null = null;
+    if (kpRes && kpRes.ok) {
+      try {
+        const karr: any[] = await kpRes.json();
+        const latest = [...karr].reverse().find((x) => Number.isFinite(Number(x?.Kp ?? x?.kp)));
+        if (latest) {
+          const kp = Math.max(0, Math.min(9, Number(latest.Kp ?? latest.kp)));
+          let windKms: number | null = null;
+          if (windRes && windRes.ok) {
+            try {
+              const warr: any[] = await windRes.json();
+              const wlatest = [...warr].reverse().slice(0, 30).find((x) => Number.isFinite(Number(x?.proton_speed)) && Number(x.proton_speed) > 0);
+              if (wlatest) windKms = round(Number(wlatest.proton_speed), 1);
+            } catch {}
+          }
+          const scale = kp >= 9 ? 'G5' : kp >= 8 ? 'G4' : kp >= 7 ? 'G3' : kp >= 6 ? 'G2' : kp >= 5 ? 'G1' : 'G0';
+          const [auroraProb, minLat] = auroraVisibilityPct(city.lat, kp);
+          spaceWeather = {
+            kp_index: round(kp, 2),
+            geomagnetic_scale: scale,
+            solar_wind_kms: windKms,
+            aurora_probability_pct: auroraProb,
+            min_aurora_lat_deg: minLat,
+            observed_at: String(latest.time_tag ?? ''),
+          };
+        }
+      } catch {
+        spaceWeather = null;
+      }
+    }
     const nowSec = Math.floor(Date.now() / 1000);
     return {
       city_id: city.id,
@@ -782,6 +917,7 @@ export const liveWebEngine = {
       moon_illumination_pct: round(moonIlluminationPct(nowSec), 1),
       sounding,
       marine,
+      space_weather: spaceWeather,
     };
   },
 };

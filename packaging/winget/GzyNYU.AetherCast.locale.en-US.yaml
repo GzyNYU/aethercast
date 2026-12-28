@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: GzyNYU.AetherCast
-PackageVersion: 4.2.0
+PackageVersion: 5.0.0
 PackageLocale: en-US
 Publisher: GzyNYU
 PublisherUrl: https://github.com/GzyNYU
@@ -20,6 +20,6 @@ Tags:
   - open-source
   - rust
   - tauri
-ReleaseNotesUrl: https://github.com/GzyNYU/aethercast/releases/tag/v4.2.0
+ReleaseNotesUrl: https://github.com/GzyNYU/aethercast/releases/tag/v5.0.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

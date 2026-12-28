@@ -23,10 +23,11 @@ jobs:
         run: |
           set -euo pipefail
           archive="mcp-publisher_linux_amd64.tar.gz"
+          checksums="registry_${MCP_PUBLISHER_VERSION#v}_checksums.txt"
           base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
           curl -fsSL -o "${archive}" "${base_url}/${archive}"
-          curl -fsSL -o "checksums.txt" "${base_url}/checksums.txt"
-          sha256sum --ignore-missing --check checksums.txt
+          curl -fsSL -o "${checksums}" "${base_url}/${checksums}"
+          sha256sum --ignore-missing --check "${checksums}"
           tar -xzf "${archive}" mcp-publisher
           chmod +x mcp-publisher
       - name: Authenticate via GitHub OIDC

@@ -2,9 +2,9 @@
 
 <img src="docs/assets/icon.png" alt="AetherCast Logo" width="96" />
 
-# AetherCast · v4.2
+# AetherCast · v5.0
 
-**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, 0–6h METAR nowcast assimilation, auto-enabled regional HRRR/AROME/UKMO, independent airport verification, 850/500 hPa WebGL wind, signed Android APK, CLI & interactive MCP App.**
+**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, 0–6h METAR nowcast assimilation, regional HRRR/AROME/UKMO, Home Assistant MQTT & E-Ink SVG cards, Prometheus metrics, Pro Atmospheric Workbench & interactive MCP App.**
 
 ![CI](https://github.com/GzyNYU/aethercast/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/GzyNYU/aethercast?color=10b981)
@@ -13,14 +13,29 @@
 ![MCP](https://img.shields.io/badge/AI%20Agents-MCP%20v2%20(stdio%20%2B%20HTTP)-f59e0b.svg)
 ![Docker](https://img.shields.io/badge/Docker-GHCR%20multi--arch-2496ED.svg)
 
-[**▶ Open Live PWA Web App**](https://gzynyu.github.io/aethercast/demo/) · [12-City Benchmarks](docs/BENCHMARKS.md) · [Download Latest](https://github.com/GzyNYU/aethercast/releases/latest) · [Methodology](docs/METHODOLOGY.md) · [Launch Kit](docs/LAUNCH.md) · [Changelog](CHANGELOG.md)
+[**▶ Open Live PWA Web App**](https://gzynyu.github.io/aethercast/demo/) · [12-City & METAR Benchmarks](docs/BENCHMARKS.md) · [Home Assistant & E-Ink](docs/HOME_ASSISTANT.md) · [Download Latest](https://github.com/GzyNYU/aethercast/releases/latest) · [Methodology](docs/METHODOLOGY.md) · [Launch Kit](docs/LAUNCH.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
 ---
 
 <p align="center">
-  <img src="docs/assets/social-preview.png" alt="AetherCast v4.1 Social Preview & 12-City Benchmark" width="100%" />
+  <img src="docs/assets/social-preview.png" alt="AetherCast Social Preview & 12-City Benchmark" width="100%" />
+</p>
+
+## Live Showcase Gallery (v5.0)
+
+| Cockpit + METAR Truth & Nowcast Assimilation | 850 hPa Upper-Air & WebGL Wind |
+| :---: | :---: |
+| <img src="docs/assets/cockpit-metar.png" alt="Cockpit with METAR Truth & 51-member ENS" width="100%" /> | <img src="docs/assets/webgl-upper-air.png" alt="850 hPa upper-air contours & WebGL wind" width="100%" /> |
+
+| Interactive SEP-1865 MCP App Card | Pro Atmospheric Workbench (Sounding & Marine) |
+| :---: | :---: |
+| <img src="docs/assets/mcp-app-card.png" alt="Interactive MCP App Weather Card" width="100%" /> | <img src="docs/assets/pro-workbench.png" alt="Pro Atmospheric Workbench" width="100%" /> |
+
+<p align="center">
+  <img src="docs/assets/eink-card.png" alt="800x480 Monochrome E-Ink Weather Card" width="75%" /><br/>
+  <sub>Live <code>GET /api/card/city-london.svg?theme=eink</code> — ready for TRMNL, Kindle &amp; ESP32 e-paper displays</sub>
 </p>
 
 ## Global 12-City Benchmark (v4.0 · 7-Day ERA5 Reanalysis · 12/12 Wins vs v1)
@@ -45,7 +60,14 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 
 ---
 
-## What's New in v4.2
+## What's New in v5.0
+
+- **Self-Hosted & Home Assistant Ecosystem** — Zero-config **MQTT Auto-Discovery** (`AETHERCAST_MQTT_URL`), HACS custom component blueprint ([`integrations/homeassistant/`](integrations/homeassistant/)), normalized `GET /api/ha/weather/{city_id}`, **Prometheus `/metrics`** + ready-to-import [`docs/grafana-dashboard.json`](docs/grafana-dashboard.json), and pure-Rust **Dark & 800×480 E-Ink SVG cards** (`GET /api/card/{city_id}.svg?theme=dark|eink`). See [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md).
+- **Pro Atmospheric Workbench (`Pro Lab`)** — Vertical sounding profile (`1000–300 hPa`), LCL convective cloud base, `0°C` freezing level + summit temperature lapse projections, CAPE, METAR/model `VFR / MVFR / IFR / LIFR` flight categories, 3-layer stargazing score + lunar illumination, and **Open-Meteo Marine** wave/swell/SST forecasts (`aethercast pro`, MCP `get_pro_atmosphere`, `/api/pro/city/{id}`, and `52 KB` WASM helpers).
+- **Mobile Store & Lock-Screen Widget Readiness** — Added Android F-Droid / IzzyOnDroid Fastlane metadata + Obtainium JSON ([`packaging/android/obtainium.json`](packaging/android/obtainium.json)), upgraded iOS [`AetherCastWidget.swift`](apps/desktop/src-tauri/gen/apple/WidgetBlueprint/AetherCastWidget.swift) with Lock Screen `.accessoryCircular` gauge & `metarDeltaC`, and expanded [`docs/IOS_WIDGET_GUIDE.md`](docs/IOS_WIDGET_GUIDE.md) with TestFlight/App Store checklists.
+- **Official MCP Registry + Live Showcase Gallery** — Automated GitHub OIDC publishing to `registry.modelcontextprotocol.io` (`io.github.GzyNYU/aethercast`), verified unscoped `aethercast-mcp` npm package, and crisp Retina showcase screenshots embedded above.
+
+## Highlights from v4.2
 
 - **0–6h METAR Nowcast Bias Assimilation** — Shared pure-math residual nudging (`weather-math` + 42 KB `weather-wasm`) with Haversine distance & staleness gating (`<= 45 km`, `<= 95 min`), lapse-rate elevation alignment, `±6°C` outlier clamp, exponential decay (`τ = 3.5h`, zero by `h = 8`), and strict quantile ordering. Transparently surfaced in `MetarTruthCard` with pre-assimilation comparison.
 - **Independent Out-of-Sample Airport METAR Verification** — New `aethercast verify-capture` / `verify-score` commands and twice-daily [`.github/workflows/verify-metar.yml`](.github/workflows/verify-metar.yml) scoring `+6h / +12h / +24h / +48h` forecasts against **real airport thermometers** (zero ERA5 dependency) directly inside [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).

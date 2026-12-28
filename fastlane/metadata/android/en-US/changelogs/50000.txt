@@ -1,0 +1,1 @@
+v5.0.0: Added Pro Atmospheric Workbench (vertical sounding, flight category, freezing level, stargazing & marine swell), dynamic dark & E-Ink SVG weather cards, Home Assistant MQTT Auto-Discovery & Prometheus metrics.

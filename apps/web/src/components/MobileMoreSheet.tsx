@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ChevronRight, FlaskConical, Info, Languages, Moon, Sun } from 'lucide-react';
+import { Activity, ChevronRight, Compass, FlaskConical, Info, Languages, Moon, Sun } from 'lucide-react';
 import { runtimeLabel } from '../lib/platform';
 import type { UnitSystem } from '../lib/types';
 import { useWeatherStore } from '../store/useWeatherStore';
@@ -26,7 +26,7 @@ export const MobileMoreSheet: React.FC<Props> = ({ open, onClose, onOpenAbout })
   } = useWeatherStore();
   const isLight = theme === 'light';
 
-  const navTo = (view: 'backtest' | 'telemetry') => {
+  const navTo = (view: 'backtest' | 'pro' | 'telemetry') => {
     setActiveView(view);
     onClose();
   };
@@ -54,6 +54,30 @@ export const MobileMoreSheet: React.FC<Props> = ({ open, onClose, onOpenAbout })
                 <div className="text-sm font-semibold">{lang === 'zh' ? '回测实验室' : 'Backtest Lab'}</div>
                 <div className="text-[11px] text-slate-400">
                   {lang === 'zh' ? 'ERA5 实况验证、24h 谐波去偏与调权' : 'ERA5 verification & harmonic calibration'}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
+
+          <button
+            onClick={() => navTo('pro')}
+            className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl border transition-colors cursor-pointer ${
+              activeView === 'pro'
+                ? 'bg-sky-500/18 border-sky-400/40 text-sky-400'
+                : isLight
+                ? 'bg-white/70 border-slate-200 text-slate-800'
+                : 'bg-slate-900/60 border-slate-800 text-slate-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                <Compass className="w-5 h-5" />
+              </div>
+              <div className="text-left">
+                <div className="text-sm font-semibold">{lang === 'zh' ? '专业大气工作台' : 'Pro Lab'}</div>
+                <div className="text-[11px] text-slate-400">
+                  {lang === 'zh' ? '航空探空、冻层高度、观星与海洋涌浪' : 'Sounding, freezing level, stargazing & marine'}
                 </div>
               </div>
             </div>
@@ -197,7 +221,7 @@ export const MobileMoreSheet: React.FC<Props> = ({ open, onClose, onOpenAbout })
         >
           <Info className="w-3.5 h-3.5" />
           <span>
-            {lang === 'zh' ? '关于与数据源致谢' : 'About & Sources'} · AetherCast v4.1 · {runtimeLabel()}
+            {lang === 'zh' ? '关于与数据源致谢' : 'About & Sources'} · AetherCast v5.0 · {runtimeLabel()}
           </span>
         </button>
       </div>

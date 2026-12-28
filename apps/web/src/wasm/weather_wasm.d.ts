@@ -13,15 +13,21 @@ export function wasm_feels_like_c(temp_c: number, rh_pct: number, wind_ms: numbe
 
 export function wasm_isotonic_calibrate(probs: Float64Array | number[], labels: Float64Array | number[]): Float64Array;
 
+export function wasm_lcl_cloud_base_m(temp_c: number, dew_point_c: number): number;
+
 export function wasm_lead_time_factor(provider_id: string, lead_hours: number): number;
 
 export function wasm_mad_z_scores(vals: Float64Array | number[], mad_floor: number): Float64Array;
 
 export function wasm_median(vals: Float64Array | number[]): number;
 
+export function wasm_moon_illumination_pct(unix_ts: number): number;
+
 export function wasm_nowcast_nudge_delta(obs_temp_c: number, fused_t0_c: number, obs_age_min: number, station_dist_km: number, station_elev_m: number, city_elev_m: number, lead_hours: number, tau_hours: number): number;
 
 export function wasm_quantile(vals: Float64Array | number[], p: number): number;
+
+export function wasm_stargazing_score(low_cloud_pct: number, mid_cloud_pct: number, high_cloud_pct: number, humidity_pct: number, wind_ms: number, precip_prob_pct: number): number;
 
 export function wasm_wbgt_c(temp_c: number, rh_pct: number, wind_ms: number, uv_index: number): number;
 
@@ -39,11 +45,14 @@ export interface InitOutput {
     readonly wasm_empirical_crps: (a: number, b: number, c: number) => number;
     readonly wasm_feels_like_c: (a: number, b: number, c: number) => number;
     readonly wasm_isotonic_calibrate: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly wasm_lcl_cloud_base_m: (a: number, b: number) => number;
     readonly wasm_lead_time_factor: (a: number, b: number, c: number) => number;
     readonly wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
     readonly wasm_median: (a: number, b: number) => number;
+    readonly wasm_moon_illumination_pct: (a: number) => number;
     readonly wasm_nowcast_nudge_delta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly wasm_quantile: (a: number, b: number, c: number) => number;
+    readonly wasm_stargazing_score: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly wasm_wbgt_c: (a: number, b: number, c: number, d: number) => number;
     readonly wasm_weighted_huber: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly wasm_wet_bulb_c: (a: number, b: number) => number;

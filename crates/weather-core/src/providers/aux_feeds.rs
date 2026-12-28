@@ -148,6 +148,24 @@ struct MetarItem {
     lat: Option<f64>,
     lon: Option<f64>,
     elev: Option<f64>,
+    #[serde(rename = "fltCat")]
+    flt_cat: Option<String>,
+    visib: Option<serde_json::Value>,
+}
+
+fn parse_metar_visibility_m(val: Option<&serde_json::Value>) -> Option<f64> {
+    let v = val?;
+    let sm = if let Some(n) = v.as_f64() {
+        n
+    } else {
+        let s = v.as_str()?;
+        s.trim().trim_end_matches('+').parse::<f64>().ok()?
+    };
+    if sm.is_finite() && sm >= 0.0 {
+        Some((sm * 1609.344).round())
+    } else {
+        None
+    }
 }
 
 fn metar_item_to_obs(item: MetarItem, ref_lat_lon: Option<(f64, f64)>) -> MetarObservation {
@@ -160,6 +178,9 @@ fn metar_item_to_obs(item: MetarItem, ref_lat_lon: Option<(f64, f64)>) -> MetarO
         }
         _ => None,
     };
+
+    let flight_category = item.flt_cat.filter(|s| !s.trim().is_empty());
+    let visibility_m = parse_metar_visibility_m(item.visib.as_ref());
 
     MetarObservation {
         icao_id: item.icao_id.unwrap_or_else(|| "METAR".to_string()),
@@ -175,6 +196,8 @@ fn metar_item_to_obs(item: MetarItem, ref_lat_lon: Option<(f64, f64)>) -> MetarO
         lon: item.lon,
         elevation_m: item.elev,
         distance_km,
+        flight_category,
+        visibility_m,
     }
 }
 

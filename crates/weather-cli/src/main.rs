@@ -92,6 +92,12 @@ enum Commands {
         #[arg(long)]
         once: bool,
     },
+    /// Aviation, alpine, stargazing & marine vertical atmospheric workbench report
+    Pro {
+        query: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn fmt_temp(c: f64, unit: &str) -> String {
@@ -867,6 +873,39 @@ async fn main() -> Result<()> {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(interval_min.max(1) * 60)).await;
+            }
+        }
+        Commands::Pro { query, json } => {
+            let city = resolve_city(&engine, &query).await?;
+            let pro = engine.get_pro_atmosphere_for_city(&city).await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&pro)?);
+            } else {
+                println!(
+                    "{} ({:.0}m) · Flight: {} · LCL Cloud Base: {:.0}m AGL · 0°C Freezing: {:.0}m MSL · CAPE: {:.0} J/kg",
+                    pro.city_name, pro.elevation_m, pro.flight_category, pro.lcl_cloud_base_m, pro.freezing_level_m, pro.cape_j_kg
+                );
+                println!(
+                    "Stargazing: {:.0}/100 (Low {:.0}% / Mid {:.0}% / High {:.0}% · Moon {:.0}%)",
+                    pro.stargazing_score, pro.cloud_low_pct, pro.cloud_mid_pct, pro.cloud_high_pct, pro.moon_illumination_pct
+                );
+                if let Some(m) = &pro.marine {
+                    println!(
+                        "Marine: Wave {:.2}m @ {:.1}s ({:.0}°) · Swell {:.2}m @ {:.1}s · SST {}",
+                        m.wave_height_m,
+                        m.wave_period_s,
+                        m.wave_direction_deg,
+                        m.swell_height_m,
+                        m.swell_period_s,
+                        m.sea_surface_temp_c.map(|v| format!("{v:.1}°C")).unwrap_or_else(|| "—".into())
+                    );
+                }
+                for lvl in &pro.sounding {
+                    println!(
+                        "  {:4} hPa · {:5.0}m · T {:5.1}°C · Td {:5.1}°C · RH {:3.0}% · Wind {:4.1} m/s",
+                        lvl.pressure_hpa, lvl.height_m, lvl.temp_c, lvl.dew_point_c, lvl.humidity_pct, lvl.wind_speed_ms
+                    );
+                }
             }
         }
     }

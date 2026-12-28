@@ -3,6 +3,69 @@
 //! Shared identically across native Rust (`weather-core`, CLI, MCP, desktop, iOS/Android)
 //! and browser WebAssembly (`weather-wasm`).
 
+/// Lifting Condensation Level (LCL) convective cloud base height AGL in meters (Espy approximation).
+pub fn lcl_cloud_base_m(temp_c: f64, dew_point_c: f64) -> f64 {
+    if !temp_c.is_finite() || !dew_point_c.is_finite() {
+        return 0.0;
+    }
+    (125.0 * (temp_c - dew_point_c).max(0.0)).round()
+}
+
+/// Estimated 0°C freezing level altitude MSL in meters via standard lapse rate.
+pub fn freezing_level_msl_m(surface_temp_c: f64, surface_elev_m: f64) -> f64 {
+    if !surface_temp_c.is_finite() || !surface_elev_m.is_finite() {
+        return 0.0;
+    }
+    if surface_temp_c <= 0.0 {
+        return surface_elev_m.max(0.0).round();
+    }
+    (surface_elev_m + surface_temp_c / STANDARD_LAPSE_RATE_C_PER_M).round()
+}
+
+/// FAA/ICAO aviation flight category from surface visibility (m) and ceiling height AGL (m).
+pub fn flight_category(visibility_m: Option<f64>, ceiling_m: Option<f64>) -> &'static str {
+    let vis_sm = visibility_m.map(|v| v / 1609.344).unwrap_or(10.0);
+    let ceil_ft = ceiling_m.map(|c| c * 3.28084).unwrap_or(10_000.0);
+    if ceil_ft < 500.0 || vis_sm < 1.0 {
+        "LIFR"
+    } else if ceil_ft < 1000.0 || vis_sm < 3.0 {
+        "IFR"
+    } else if ceil_ft <= 3000.0 || vis_sm <= 5.0 {
+        "MVFR"
+    } else {
+        "VFR"
+    }
+}
+
+/// Composite astronomical stargazing suitability score (0–100) from layered clouds, RH, wind & precip probability.
+pub fn stargazing_score(
+    low_cloud_pct: f64,
+    mid_cloud_pct: f64,
+    high_cloud_pct: f64,
+    humidity_pct: f64,
+    wind_ms: f64,
+    precip_prob_pct: f64,
+) -> f64 {
+    let cloud_penalty =
+        0.55 * low_cloud_pct.clamp(0.0, 100.0)
+        + 0.30 * mid_cloud_pct.clamp(0.0, 100.0)
+        + 0.15 * high_cloud_pct.clamp(0.0, 100.0);
+    let rh_penalty = ((humidity_pct.clamp(0.0, 100.0) - 65.0).max(0.0) * 0.45).min(18.0);
+    let wind_penalty = ((wind_ms.max(0.0) - 4.0).max(0.0) * 2.2).min(18.0);
+    let rain_penalty = (precip_prob_pct.clamp(0.0, 100.0) * 0.35).min(30.0);
+    (100.0 - cloud_penalty * 0.85 - rh_penalty - wind_penalty - rain_penalty).clamp(0.0, 100.0)
+}
+
+/// Approximate lunar disk illumination percentage (0–100%) using synodic month (29.530588 days).
+pub fn moon_illumination_pct(unix_ts: i64) -> f64 {
+    const SYNODIC_DAYS: f64 = 29.530_588_67;
+    // Reference new moon: 2000-01-06 18:14 UTC (947182440)
+    const REF_NEW_MOON: f64 = 947_182_440.0;
+    let days_since = (unix_ts as f64 - REF_NEW_MOON) / 86_400.0;
+    let phase = (days_since.rem_euclid(SYNODIC_DAYS)) / SYNODIC_DAYS;
+    ((1.0 - (2.0 * std::f64::consts::PI * phase).cos()) * 50.0).clamp(0.0, 100.0)
+}
+
 /// Standard environmental temperature lapse rate: -6.5 °C per 1000m elevation gain.
 pub const STANDARD_LAPSE_RATE_C_PER_M: f64 = 0.0065;
 
@@ -623,5 +686,22 @@ mod tests {
         let aifs_d5 = lead_time_weight_factor("open_meteo_aifs", 120.0);
         assert!(aifs_d5 > hrrr_d5);
         assert!((hrrr_d5 - 0.80).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_pro_atmosphere_math_helpers() {
+        assert!((lcl_cloud_base_m(20.0, 12.0) - 1000.0).abs() < 1e-6);
+        assert_eq!(lcl_cloud_base_m(10.0, 12.0), 0.0);
+        assert!(freezing_level_msl_m(13.0, 0.0) > 1900.0);
+        assert_eq!(flight_category(Some(10_000.0), Some(2_000.0)), "VFR");
+        assert_eq!(flight_category(Some(5_000.0), Some(600.0)), "MVFR");
+        assert_eq!(flight_category(Some(2_000.0), Some(250.0)), "IFR");
+        assert_eq!(flight_category(Some(500.0), Some(100.0)), "LIFR");
+        assert!(stargazing_score(0.0, 0.0, 0.0, 40.0, 2.0, 0.0) > 95.0);
+        assert!(stargazing_score(100.0, 90.0, 80.0, 95.0, 12.0, 80.0) < 10.0);
+        let illum = moon_illumination_pct(947_182_440); // reference new moon
+        assert!(illum < 1.0);
+        let full = moon_illumination_pct(947_182_440 + (14.765 * 86_400.0) as i64);
+        assert!(full > 99.0);
     }
 }

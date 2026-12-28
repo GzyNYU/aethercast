@@ -4,6 +4,7 @@ import type {
   City,
   CustomAlertRule,
   FusedWeatherReport,
+  ProAtmosphereReport,
   ProviderTelemetry,
   RadarFrames,
   RouteWeatherReport,
@@ -187,6 +188,12 @@ export const demoTransport = {
 
   async getTelemetry(): Promise<ProviderTelemetry[]> {
     return fetchDemoJson<ProviderTelemetry[]>('telemetry.json');
+  },
+
+  async getProAtmosphere(cityId: string): Promise<ProAtmosphereReport> {
+    const cities = await demoTransport.listCities();
+    const city = cities.find((c) => c.id === cityId) ?? cities[0];
+    return liveWebEngine.fetchProAtmosphere(city);
   },
 
   async listAlertRules(): Promise<CustomAlertRule[]> {

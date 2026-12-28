@@ -2,6 +2,17 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [5.0.0] — 2026-12-28
+
+### Added
+- **Live Showcase Gallery (`docs/assets/`)** — Added automated headless-Chrome capture script (`scripts/capture-showcase.mjs`) generating high-DPI screenshots of Cockpit + METAR Truth, 850 hPa WebGL wind + isobars, interactive SEP-1865 MCP App card, Pro Atmospheric Workbench, and 800×480 E-Ink SVG card.
+- **Home Assistant MQTT Auto-Discovery & HACS Blueprint** — Optional `rumqttc` background publisher in `weather-server` (`AETHERCAST_MQTT_URL`), `GET /api/ha/weather/{city_id}`, HACS custom component under `integrations/homeassistant/`, and `docs/HOME_ASSISTANT.md`.
+- **Dynamic Dark & E-Ink SVG Weather Cards** — Pure-Rust `GET /api/card/{city_id}.svg?theme=dark|eink&units=metric|imperial` with XML escaping and P10–P90 CQR sparklines for READMEs, dashboards, TRMNL, Kindle & ESP32 displays.
+- **Prometheus `/metrics` & Grafana Dashboard** — OpenMetrics endpoint exposing fused temps, P10/P90 bounds, divergence, consensus ratio, METAR assimilation delta, latency & request counters, plus `docs/grafana-dashboard.json`.
+- **Pro Atmospheric Workbench (`Pro Lab` · Aviation / Alpine / Stargazing / Marine)** — Added `lcl_cloud_base_m`, `freezing_level_msl_m`, `flight_category`, `stargazing_score`, and `moon_illumination_pct` to `weather-math` + `weather-wasm` (52 KB `.wasm`); `1000–300 hPa` vertical sounding + Open-Meteo Marine integration across `weather-core`, `weather-server` (`/api/pro/city/{id}`), Tauri desktop (`get_pro_atmosphere`), CLI (`aethercast pro`), MCP (`get_pro_atmosphere`), and lazy-loaded `ProWorkbenchView.tsx`.
+- **Mobile Store & WidgetKit Readiness** — Added Android Fastlane/F-Droid/IzzyOnDroid metadata + `packaging/android/obtainium.json`, upgraded `AetherCastWidget.swift` with `.accessoryCircular` gauge & `metarDeltaC`, enriched `widget_snapshot.json`, updated `docs/IOS_WIDGET_GUIDE.md` with TestFlight/App Store checklists, and updated `docs/privacy.html` & `docs/support.html`.
+- **Official MCP Registry OIDC Automation** — Published `io.github.GzyNYU/aethercast` to `registry.modelcontextprotocol.io` via `.github/workflows/publish-mcp.yml` and unscoped `aethercast-mcp` npm package.
+
 ## [4.2.0] — 2026-12-27
 
 ### Added

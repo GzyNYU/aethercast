@@ -203,6 +203,51 @@ export interface MetarObservation {
   lon?: number | null;
   elevation_m?: number | null;
   distance_km?: number | null;
+  flight_category?: string | null;
+  visibility_m?: number | null;
+}
+
+export interface SoundingLevel {
+  pressure_hpa: number;
+  height_m: number;
+  temp_c: number;
+  dew_point_c: number;
+  humidity_pct: number;
+  wind_speed_ms: number;
+  wind_dir_deg: number;
+}
+
+export interface MarineSnapshot {
+  wave_height_m: number;
+  wave_period_s: number;
+  wave_direction_deg: number;
+  swell_height_m: number;
+  swell_period_s: number;
+  swell_direction_deg: number;
+  sea_surface_temp_c: number | null;
+}
+
+export interface ProAtmosphereReport {
+  city_id: string;
+  city_name: string;
+  lat: number;
+  lon: number;
+  elevation_m: number;
+  generated_at_utc: number;
+  surface_temp_c: number;
+  surface_dew_point_c: number;
+  lcl_cloud_base_m: number;
+  freezing_level_m: number;
+  cape_j_kg: number;
+  visibility_m: number;
+  flight_category: string;
+  cloud_low_pct: number;
+  cloud_mid_pct: number;
+  cloud_high_pct: number;
+  stargazing_score: number;
+  moon_illumination_pct: number;
+  sounding: SoundingLevel[];
+  marine: MarineSnapshot | null;
 }
 
 export interface NowcastAssimilationMeta {
@@ -596,4 +641,4 @@ export interface RouteWeatherReport {
 
 export type UnitSystem = 'metric' | 'imperial' | 'scientific';
 export type Lang = 'zh' | 'en';
-export type ActiveView = 'cockpit' | 'map' | 'compare' | 'backtest' | 'planner' | 'telemetry';
+export type ActiveView = 'cockpit' | 'map' | 'compare' | 'backtest' | 'planner' | 'pro' | 'telemetry';

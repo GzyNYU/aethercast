@@ -1,6 +1,10 @@
+mod card;
+mod metrics;
+mod mqtt;
+
 use axum::{
     extract::{Path, Query, Request, State},
-    http::{HeaderValue, Method, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{
         sse::{Event, KeepAlive, Sse},
@@ -108,6 +112,20 @@ struct AlertQuery {
     city_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct CardParams {
+    #[serde(default = "default_card_theme")]
+    theme: String,
+    #[serde(default = "default_card_units")]
+    units: String,
+}
+fn default_card_theme() -> String {
+    "dark".to_string()
+}
+fn default_card_units() -> String {
+    "metric".to_string()
+}
+
 /// Optional Bearer token guard when `AETHERCAST_ADMIN_TOKEN` is set in env.
 async fn admin_auth_middleware(req: Request, next: Next) -> Response {
     if let Ok(expected) = std::env::var("AETHERCAST_ADMIN_TOKEN") {
@@ -178,7 +196,11 @@ async fn main() -> anyhow::Result<()> {
         .route("/planner/trip", post(plan_trip))
         .route("/planner/route", post(plan_route_weather))
         .route("/telemetry", get(get_telemetry))
-        .route("/alerts/rules", get(list_alert_rules));
+        .route("/alerts/rules", get(list_alert_rules))
+        .route("/metrics", get(get_metrics))
+        .route("/card/{city_id}", get(get_weather_card))
+        .route("/ha/weather/{city_id}", get(get_ha_weather))
+        .route("/pro/city/{id}", get(get_pro_atmosphere));
 
     // Mutating routes protected by optional AETHERCAST_ADMIN_TOKEN
     let protected_routes = Router::new()
@@ -201,6 +223,7 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| PathBuf::from("apps/web/dist"));
 
     let mut app = Router::new()
+        .route("/metrics", get(get_metrics))
         .nest("/api", api)
         .with_state(engine.clone())
         .layer(cors)
@@ -266,8 +289,27 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    if let Ok(mqtt_url) = std::env::var("AETHERCAST_MQTT_URL") {
+        if !mqtt_url.trim().is_empty() {
+            let cfg = mqtt::MqttConfig {
+                url: mqtt_url.trim().to_string(),
+                discovery_prefix: std::env::var("AETHERCAST_MQTT_PREFIX")
+                    .unwrap_or_else(|_| "homeassistant".to_string()),
+                interval_min: std::env::var("AETHERCAST_MQTT_INTERVAL_MIN")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(15),
+            };
+            mqtt::spawn_mqtt_publisher(engine.clone(), cfg);
+        }
+    }
+
     let addr = SocketAddr::from((bind_ip, port));
-    tracing::info!("AetherCast Weather Server v4.1 listening on http://{}", addr);
+    tracing::info!(
+        "AetherCast Weather Server v{} listening on http://{}",
+        env!("CARGO_PKG_VERSION"),
+        addr
+    );
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -276,6 +318,105 @@ async fn main() -> anyhow::Result<()> {
 
 async fn health() -> impl IntoResponse {
     Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn get_metrics(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {
+    let cities = e.list_cities()?;
+    let mut reports = Vec::new();
+    for c in cities.into_iter().take(12) {
+        if let Ok(r) = e.fetch_fused_weather(&c, 2, false, None::<fn(_)>).await {
+            reports.push(r);
+        }
+    }
+    let telemetry = e.get_telemetry()?;
+    let body = metrics::render_prometheus_metrics(&reports, &telemetry);
+    Ok((
+        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        body,
+    ))
+}
+
+async fn get_weather_card(
+    State(e): State<AppState>,
+    Path(city_id_raw): Path<String>,
+    Query(p): Query<CardParams>,
+) -> Result<impl IntoResponse, ApiError> {
+    let city_id = city_id_raw.strip_suffix(".svg").unwrap_or(&city_id_raw);
+    let rep = e.fetch_city_weather(city_id, 5, false).await?;
+    let svg = card::render_weather_card_svg(&rep, &p.theme, &p.units);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        svg,
+    ))
+}
+
+fn ha_condition_slug(cat: weather_core::types::WeatherCategory, is_day: bool) -> &'static str {
+    use weather_core::types::WeatherCategory;
+    match cat {
+        WeatherCategory::Clear => {
+            if is_day { "sunny" } else { "clear-night" }
+        }
+        WeatherCategory::PartlyCloudy => "partlycloudy",
+        WeatherCategory::Cloudy => "cloudy",
+        WeatherCategory::Fog => "fog",
+        WeatherCategory::Drizzle | WeatherCategory::Rain => "rainy",
+        WeatherCategory::FreezingRain | WeatherCategory::Sleet => "snowy-rainy",
+        WeatherCategory::Snow => "snowy",
+        WeatherCategory::Thunderstorm => "lightning-rainy",
+    }
+}
+
+async fn get_ha_weather(
+    State(e): State<AppState>,
+    Path(city_id): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let rep = e.fetch_city_weather(&city_id, 7, false).await?;
+    let cur = &rep.current;
+    let forecast: Vec<_> = rep
+        .daily
+        .iter()
+        .map(|d| {
+            json!({
+                "datetime": format!("{}T12:00:00Z", d.date),
+                "condition": ha_condition_slug(d.condition.category, true),
+                "temperature": d.temp_max,
+                "templow": d.temp_min,
+                "precipitation_probability": d.precip_prob_max.round(),
+                "precipitation": d.precip_sum_mm,
+                "wind_speed": d.wind_speed_max,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "city_id": rep.city.id,
+        "city": rep.city.name,
+        "condition": ha_condition_slug(cur.condition.category, cur.condition.is_day),
+        "temperature": cur.temp_c,
+        "apparent_temperature": cur.feels_like_c,
+        "humidity": cur.humidity_pct.round(),
+        "pressure": cur.pressure_hpa,
+        "wind_speed": cur.wind_speed_ms,
+        "wind_bearing": cur.wind_dir_deg,
+        "temp_p10": cur.temp_p10,
+        "temp_p90": cur.temp_p90,
+        "temp_spread": ((cur.temp_max - cur.temp_min).max(0.0) * 100.0).round() / 100.0,
+        "consensus_score": cur.consensus_score.round(),
+        "precip_prob_pct": cur.precip_prob_pct.round(),
+        "metar_assimilation_delta_c": rep.nowcast_assimilation.as_ref().filter(|a| a.applied).map(|a| a.applied_t0_delta_c).unwrap_or(0.0),
+        "active_sources": rep.active_source_count,
+        "alerts": rep.alerts.len() + rep.custom_alerts.len(),
+        "forecast": forecast,
+    })))
+}
+
+async fn get_pro_atmosphere(
+    State(e): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(e.get_pro_atmosphere(&id).await?))
 }
 
 async fn list_cities(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {

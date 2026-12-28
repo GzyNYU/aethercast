@@ -7,10 +7,13 @@ import type {
   FusedHourlyPoint,
   FusedWeatherReport,
   LeadTimeModelCurve,
+  MarineSnapshot,
+  ProAtmosphereReport,
   RadarFrames,
   RouteWaypointWeather,
   RouteWeatherReport,
   RouteWeatherRequest,
+  SoundingLevel,
   SpatialGridPoint,
   SpatialWeatherGrid,
   WeatherCategory,
@@ -39,10 +42,13 @@ import {
   cqrInterval,
   dewPointC,
   feelsLikeC,
+  lclCloudBaseM,
   leadTimeWeightFactor,
   madZScores,
   median,
+  moonIlluminationPct,
   quantile,
+  stargazingScore,
   wbgtC,
   weightedHuber,
   wetBulbC,
@@ -670,5 +676,112 @@ export const liveWebEngine = {
     const curves = await this.runLeadTimeOnly(city, days).catch(() => []);
     if (!curves.length) return null;
     return null;
+  },
+
+  async fetchProAtmosphere(city: City): Promise<ProAtmosphereReport> {
+    const levels = [1000, 925, 850, 700, 500, 300];
+    const vars = [
+      'temperature_2m',
+      'dew_point_2m',
+      'relative_humidity_2m',
+      'wind_speed_10m',
+      'precipitation_probability',
+      'cloud_cover_low',
+      'cloud_cover_mid',
+      'cloud_cover_high',
+      'cape',
+      'visibility',
+      'freezing_level_height',
+      ...levels.flatMap((p) => [
+        `temperature_${p}hPa`,
+        `relative_humidity_${p}hPa`,
+        `geopotential_height_${p}hPa`,
+        `wind_speed_${p}hPa`,
+        `wind_direction_${p}hPa`,
+      ]),
+    ];
+    const fcUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=${vars.join(',')}&wind_speed_unit=ms&forecast_days=1&timeformat=unixtime`;
+    const marineUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}&hourly=wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction,sea_surface_temperature&forecast_days=1&timeformat=unixtime`;
+    const [fcRes, marineRes] = await Promise.all([
+      fetch(fcUrl),
+      fetch(marineUrl).catch(() => null),
+    ]);
+    if (!fcRes.ok) throw new Error(`Pro sounding HTTP ${fcRes.status}`);
+    const h: Record<string, (number | null)[]> = (await fcRes.json()).hourly ?? {};
+    const first = (k: string) => (h[k] ?? []).find((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    const st = first('temperature_2m') ?? 10;
+    const std = first('dew_point_2m') ?? st - 4;
+    const rh = first('relative_humidity_2m') ?? 60;
+    const ws = first('wind_speed_10m') ?? 3;
+    const pop = first('precipitation_probability') ?? 0;
+    const cl = first('cloud_cover_low') ?? 0;
+    const cm = first('cloud_cover_mid') ?? 0;
+    const ch = first('cloud_cover_high') ?? 0;
+    const vis = first('visibility') ?? 10000;
+    const lcl = lclCloudBaseM(st, std);
+    const freezing = first('freezing_level_height') ?? Math.max(0, city.elevation_m + (st > 0 ? st / 0.0065 : 0));
+    const ceilFt = (cl >= 55 ? lcl : cm >= 65 ? 3000 : 10000) * 3.28084;
+    const visSm = vis / 1609.344;
+    const fltCat = ceilFt < 500 || visSm < 1 ? 'LIFR' : ceilFt < 1000 || visSm < 3 ? 'IFR' : ceilFt <= 3000 || visSm <= 5 ? 'MVFR' : 'VFR';
+    const sounding: SoundingLevel[] = levels
+      .map((p) => {
+        const t = first(`temperature_${p}hPa`);
+        if (t == null) return null;
+        const prh = first(`relative_humidity_${p}hPa`) ?? 50;
+        return {
+          pressure_hpa: p,
+          height_m: Math.round(first(`geopotential_height_${p}hPa`) ?? 0),
+          temp_c: round(t, 1),
+          dew_point_c: round(dewPointC(t, prh), 1),
+          humidity_pct: Math.round(prh),
+          wind_speed_ms: round(first(`wind_speed_${p}hPa`) ?? 0, 1),
+          wind_dir_deg: Math.round(first(`wind_direction_${p}hPa`) ?? 0),
+        };
+      })
+      .filter((x): x is SoundingLevel => x !== null);
+    let marine: MarineSnapshot | null = null;
+    if (marineRes && marineRes.ok) {
+      try {
+        const mh: Record<string, (number | null)[]> = (await marineRes.json()).hourly ?? {};
+        const mf = (k: string) => (mh[k] ?? []).find((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const wh = mf('wave_height');
+        if (wh != null) {
+          marine = {
+            wave_height_m: round(wh, 2),
+            wave_period_s: round(mf('wave_period') ?? 0, 1),
+            wave_direction_deg: Math.round(mf('wave_direction') ?? 0),
+            swell_height_m: round(mf('swell_wave_height') ?? 0, 2),
+            swell_period_s: round(mf('swell_wave_period') ?? 0, 1),
+            swell_direction_deg: Math.round(mf('swell_wave_direction') ?? 0),
+            sea_surface_temp_c: mf('sea_surface_temperature') != null ? round(mf('sea_surface_temperature')!, 1) : null,
+          };
+        }
+      } catch {
+        marine = null;
+      }
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    return {
+      city_id: city.id,
+      city_name: city.name,
+      lat: city.lat,
+      lon: city.lon,
+      elevation_m: city.elevation_m,
+      generated_at_utc: nowSec,
+      surface_temp_c: round(st, 1),
+      surface_dew_point_c: round(std, 1),
+      lcl_cloud_base_m: lcl,
+      freezing_level_m: Math.round(freezing),
+      cape_j_kg: Math.round(first('cape') ?? 0),
+      visibility_m: Math.round(vis),
+      flight_category: fltCat,
+      cloud_low_pct: Math.round(cl),
+      cloud_mid_pct: Math.round(cm),
+      cloud_high_pct: Math.round(ch),
+      stargazing_score: round(stargazingScore(cl, cm, ch, rh, ws, pop), 1),
+      moon_illumination_pct: round(moonIlluminationPct(nowSec), 1),
+      sounding,
+      marine,
+    };
   },
 };

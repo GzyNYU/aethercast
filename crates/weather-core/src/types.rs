@@ -216,6 +216,56 @@ pub struct MetarObservation {
     pub elevation_m: Option<f64>,
     #[serde(default)]
     pub distance_km: Option<f64>,
+    #[serde(default)]
+    pub flight_category: Option<String>,
+    #[serde(default)]
+    pub visibility_m: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoundingLevel {
+    pub pressure_hpa: u16,
+    pub height_m: f64,
+    pub temp_c: f64,
+    pub dew_point_c: f64,
+    pub humidity_pct: f64,
+    pub wind_speed_ms: f64,
+    pub wind_dir_deg: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarineSnapshot {
+    pub wave_height_m: f64,
+    pub wave_period_s: f64,
+    pub wave_direction_deg: f64,
+    pub swell_height_m: f64,
+    pub swell_period_s: f64,
+    pub swell_direction_deg: f64,
+    pub sea_surface_temp_c: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProAtmosphereReport {
+    pub city_id: String,
+    pub city_name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub elevation_m: f64,
+    pub generated_at_utc: i64,
+    pub surface_temp_c: f64,
+    pub surface_dew_point_c: f64,
+    pub lcl_cloud_base_m: f64,
+    pub freezing_level_m: f64,
+    pub cape_j_kg: f64,
+    pub visibility_m: f64,
+    pub flight_category: String,
+    pub cloud_low_pct: f64,
+    pub cloud_mid_pct: f64,
+    pub cloud_high_pct: f64,
+    pub stargazing_score: f64,
+    pub moon_illumination_pct: f64,
+    pub sounding: Vec<SoundingLevel>,
+    pub marine: Option<MarineSnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

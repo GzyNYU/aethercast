@@ -84,6 +84,16 @@ export function wasm_isotonic_calibrate(probs, labels) {
 }
 
 /**
+ * @param {number} temp_c
+ * @param {number} dew_point_c
+ * @returns {number}
+ */
+export function wasm_lcl_cloud_base_m(temp_c, dew_point_c) {
+    const ret = wasm.wasm_lcl_cloud_base_m(temp_c, dew_point_c);
+    return ret;
+}
+
+/**
  * @param {string} provider_id
  * @param {number} lead_hours
  * @returns {number}
@@ -123,6 +133,15 @@ export function wasm_median(vals) {
 }
 
 /**
+ * @param {number} unix_ts
+ * @returns {number}
+ */
+export function wasm_moon_illumination_pct(unix_ts) {
+    const ret = wasm.wasm_moon_illumination_pct(unix_ts);
+    return ret;
+}
+
+/**
  * @param {number} obs_temp_c
  * @param {number} fused_t0_c
  * @param {number} obs_age_min
@@ -148,6 +167,20 @@ export function wasm_quantile(vals, p) {
     const ptr0 = passArrayF64ToWasm0(vals, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.wasm_quantile(ptr0, len0, val2);
+    return ret;
+}
+
+/**
+ * @param {number} low_cloud_pct
+ * @param {number} mid_cloud_pct
+ * @param {number} high_cloud_pct
+ * @param {number} humidity_pct
+ * @param {number} wind_ms
+ * @param {number} precip_prob_pct
+ * @returns {number}
+ */
+export function wasm_stargazing_score(low_cloud_pct, mid_cloud_pct, high_cloud_pct, humidity_pct, wind_ms, precip_prob_pct) {
+    const ret = wasm.wasm_stargazing_score(low_cloud_pct, mid_cloud_pct, high_cloud_pct, humidity_pct, wind_ms, precip_prob_pct);
     return ret;
 }
 

@@ -6,11 +6,14 @@ import {
   empiricalCrps,
   feelsLikeC,
   isotonicCalibrateProbs,
+  lclCloudBaseM,
   leadTimeWeightFactor,
   madZScores,
   median,
+  moonIlluminationPct,
   nowcastNudgeDelta,
   quantile,
+  stargazingScore,
   wbgtC,
   weightedHuber,
 } from '../wasmMath';
@@ -90,5 +93,13 @@ describe('wasmMath shared meteorological primitives', () => {
     expect(leadTimeWeightFactor('open_meteo_hrrr', 6)).toBeGreaterThan(
       leadTimeWeightFactor('open_meteo_icon', 6)
     );
+  });
+
+  it('computes LCL cloud base, stargazing score, and lunar illumination', () => {
+    expect(lclCloudBaseM(20, 12)).toBe(1000);
+    expect(stargazingScore(0, 0, 0, 40, 2, 0)).toBeGreaterThan(95);
+    expect(stargazingScore(100, 90, 80, 95, 12, 80)).toBeLessThan(10);
+    expect(moonIlluminationPct(947182440)).toBeLessThan(1);
+    expect(moonIlluminationPct(947182440 + 14.765 * 86400)).toBeGreaterThan(99);
   });
 });

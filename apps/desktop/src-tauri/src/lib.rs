@@ -15,8 +15,8 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 #[cfg(desktop)]
 use tauri_plugin_updater::UpdaterExt;
 use weather_core::types::{
-    BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
-    ProviderTelemetry, RadarFrames, RouteWeatherReport, RouteWeatherRequest,
+    BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProAtmosphereReport,
+    ProviderConfigUpdate, ProviderTelemetry, RadarFrames, RouteWeatherReport, RouteWeatherRequest,
     SnapshotVerificationReport, SpatialWeatherGrid, TripPlanReport, TripPlanRequest,
 };
 use weather_core::WeatherEngine;
@@ -186,6 +186,7 @@ async fn fetch_city_weather(
             "consensusPct": report.current.consensus_score.round() as i32,
             "precipProbPct": report.current.precip_prob_pct.round() as i32,
             "wbgtC": report.current.wbgt_c,
+            "metarDeltaC": report.nowcast_assimilation.as_ref().filter(|a| a.applied).map(|a| a.applied_t0_delta_c),
             "updatedAtEpoch": report.fetched_at_utc,
         });
         let _ = std::fs::write(data_dir.join("widget_snapshot.json"), snap.to_string());
@@ -297,6 +298,14 @@ async fn plan_route_weather(
     req: RouteWeatherRequest,
 ) -> Result<RouteWeatherReport, String> {
     engine.plan_route_weather(req).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_pro_atmosphere(
+    engine: State<'_, EngineState>,
+    city_id: String,
+) -> Result<ProAtmosphereReport, String> {
+    engine.get_pro_atmosphere(&city_id).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -592,6 +601,7 @@ pub fn run() {
             plan_trip,
             get_spatial_field,
             plan_route_weather,
+            get_pro_atmosphere,
             get_telemetry,
             update_provider_config,
             clear_cache,

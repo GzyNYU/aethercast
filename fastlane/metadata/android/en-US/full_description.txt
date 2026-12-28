@@ -1,0 +1,9 @@
+AetherCast is an open-source (MIT), local-first multi-source weather fusion app powered by a shared Rust/WASM meteorological math engine.
+
+Features:
+- Blends global NWP & AI feeds (ECMWF IFS, ECMWF AIFS AI, NOAA GFS, DWD ICON, JMA GSM, CMC GEM, MET Norway) plus auto-enabled regional high-res models (HRRR 3 km, AROME 2 km, UK Met Office)
+- 0-6h airport METAR nowcast bias assimilation with lapse-rate elevation correction
+- 51-member ECMWF IFS ensemble uncertainty envelope & calibrated P10-P90 CQR intervals
+- Live precipitation radar, RainViewer IR satellite clouds, 850/500 hPa upper-air contours & GPU wind streamlines
+- Pro Atmospheric Workbench: 1000-300 hPa vertical sounding, LCL cloud base, 0C freezing level, VFR/MVFR/IFR/LIFR flight category, stargazing score & marine swell
+- Zero API keys, zero accounts, zero telemetry or ads.

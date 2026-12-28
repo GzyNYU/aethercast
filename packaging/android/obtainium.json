@@ -1,0 +1,8 @@
+{
+  "id": "com.aethercast.weathervisualizer",
+  "url": "https://github.com/GzyNYU/aethercast",
+  "author": "GzyNYU",
+  "name": "AetherCast",
+  "preferredApkIndex": 0,
+  "additionalSettings": "{\"apkFilterRegEx\":\"AetherCast_v.*_android_arm64\\\\.apk$\",\"invertAPKFilter\":false,\"includePrereleases\":false,\"fallbackToOlderReleases\":true}"
+}

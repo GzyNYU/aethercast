@@ -124,6 +124,29 @@ async function main() {
       throw new Error(`Expected >= 4 default cities, got ${cities?.length}`);
     }
 
+    // Check v5.0 self-hosted endpoints: E-Ink SVG card, Home Assistant REST, Pro Atmosphere, Prometheus /metrics
+    const cardRes = await fetch(`${SERVER_URL}/api/card/city-london.svg?theme=eink`);
+    const cardSvg = await cardRes.text();
+    if (!cardRes.ok || !cardRes.headers.get('content-type')?.includes('image/svg+xml') || !cardSvg.includes('<svg')) {
+      throw new Error(`SVG card endpoint failed: HTTP ${cardRes.status}`);
+    }
+    const haRes = await fetch(`${SERVER_URL}/api/ha/weather/city-london`);
+    const haJson = await haRes.json();
+    if (!haRes.ok || !haJson.condition) {
+      throw new Error(`HA weather endpoint failed: HTTP ${haRes.status}`);
+    }
+    const proRes = await fetch(`${SERVER_URL}/api/pro/city/city-london`);
+    const proJson = await proRes.json();
+    if (!proRes.ok || !Array.isArray(proJson.sounding)) {
+      throw new Error(`Pro atmosphere endpoint failed: HTTP ${proRes.status}`);
+    }
+    const metricsRes = await fetch(`${SERVER_URL}/metrics`);
+    const metricsTxt = await metricsRes.text();
+    if (!metricsRes.ok || !metricsTxt.includes('aethercast_fused_temp_celsius')) {
+      throw new Error(`Prometheus /metrics endpoint failed: HTTP ${metricsRes.status}`);
+    }
+    console.log('[e2e] v5.0 APIs OK (SVG card, HA weather, Pro sounding, Prometheus /metrics)');
+
     chrome = spawn(
       chromeBin,
       [
@@ -187,6 +210,7 @@ async function main() {
       { label: 'Compare', expectText: 'Compare' },
       { label: 'Backtest Lab', expectText: 'Backtest' },
       { label: 'Trip Planner', expectText: 'Trip' },
+      { label: 'Pro Lab', expectText: 'Sounding' },
       { label: 'Telemetry', expectText: 'Active Weather Sentinel' },
     ];
     for (const v of views) {

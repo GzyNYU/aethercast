@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarCheck,
+  Compass,
   FlaskConical,
   Gauge,
   Globe,
@@ -31,6 +32,7 @@ const NAV_ITEMS: { id: ActiveView; zh: string; en: string; icon: React.FC<{ clas
   { id: 'compare', zh: '多城对比', en: 'Compare', icon: Layers },
   { id: 'backtest', zh: '回测实验室', en: 'Backtest Lab', icon: FlaskConical },
   { id: 'planner', zh: '出行与活动决策', en: 'Trip Planner', icon: CalendarCheck },
+  { id: 'pro', zh: '专业大气工作台', en: 'Pro Lab', icon: Compass },
   { id: 'telemetry', zh: '观测与预警', en: 'Telemetry', icon: Activity },
 ];
 
@@ -59,7 +61,7 @@ export const Sidebar: React.FC = () => {
   const isMacDesktop = isMacDesktopShell();
   const isLight = theme === 'light';
   const kind = runtimeKind();
-  const isMoreActive = activeView === 'backtest' || activeView === 'telemetry';
+  const isMoreActive = activeView === 'backtest' || activeView === 'pro' || activeView === 'telemetry';
 
   const groups = useMemo(() => {
     const s = new Set<string>(['ALL']);
@@ -129,7 +131,7 @@ export const Sidebar: React.FC = () => {
             <div>
               <div className="font-semibold text-[15px] tracking-tight leading-tight">AetherCast</div>
               <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                v4.1 · Open-Source
+                v5.0 · Open-Source
               </div>
             </div>
           </div>

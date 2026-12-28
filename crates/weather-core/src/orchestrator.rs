@@ -7,17 +7,18 @@ use crate::providers::aux_feeds::{
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
     fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_open_meteo_batch,
-    fetch_spatial_field_grid, model_param_for_provider_id, regional_model_applies, search_cities,
+    fetch_pro_atmosphere, fetch_spatial_field_grid, model_param_for_provider_id,
+    regional_model_applies, search_cities,
 };
 use crate::providers::{build_default_providers, FetchContext, ProviderMeta, WeatherProvider};
 use crate::resilience::ResilienceHub;
 use crate::route::build_route_weather_report;
 use crate::storage::Storage;
 use crate::types::{
-    mask_secret, BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProviderConfigUpdate,
-    ProviderForecast, ProviderRunStatus, ProviderTelemetry, RadarFrames, RouteWeatherReport,
-    RouteWeatherRequest, SnapshotVerificationReport, SpatialWeatherGrid, TriggeredCustomAlert,
-    TripPlanReport, TripPlanRequest,
+    mask_secret, BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProAtmosphereReport,
+    ProviderConfigUpdate, ProviderForecast, ProviderRunStatus, ProviderTelemetry, RadarFrames,
+    RouteWeatherReport, RouteWeatherRequest, SnapshotVerificationReport, SpatialWeatherGrid,
+    TriggeredCustomAlert, TripPlanReport, TripPlanRequest,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -746,6 +747,25 @@ impl WeatherEngine {
 
     pub async fn plan_route_weather(&self, req: RouteWeatherRequest) -> Result<RouteWeatherReport> {
         build_route_weather_report(&self.client, &req).await
+    }
+
+    pub async fn get_pro_atmosphere(&self, city_id: &str) -> Result<ProAtmosphereReport> {
+        let city = self
+            .storage
+            .get_city(city_id)?
+            .ok_or_else(|| anyhow!("City not found: {city_id}"))?;
+        self.get_pro_atmosphere_for_city(&city).await
+    }
+
+    pub async fn get_pro_atmosphere_for_city(&self, city: &City) -> Result<ProAtmosphereReport> {
+        let metar = tokio::time::timeout(
+            Duration::from_millis(2200),
+            fetch_nearest_metar(&self.client, city.lat, city.lon),
+        )
+        .await
+        .ok()
+        .flatten();
+        fetch_pro_atmosphere(&self.client, city, metar.as_ref()).await
     }
 
     /// Background alert patrol used by Tauri Desktop timer to check custom alert rules across cities.

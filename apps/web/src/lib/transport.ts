@@ -8,6 +8,7 @@ import type {
   CustomAlertRule,
   FusedWeatherReport,
   Lang,
+  ProAtmosphereReport,
   ProviderConfigUpdate,
   ProviderTelemetry,
   RadarFrames,
@@ -319,6 +320,12 @@ export const transport = {
     });
   },
 
+  async getProAtmosphere(cityId: string): Promise<ProAtmosphereReport> {
+    if (isDemoMode()) return demoTransport.getProAtmosphere(cityId);
+    if (isDesktopRuntime()) return invoke<ProAtmosphereReport>('get_pro_atmosphere', { cityId });
+    return httpJson<ProAtmosphereReport>(`/api/pro/city/${encodeURIComponent(cityId)}`);
+  },
+
   async clearCache(): Promise<void> {
     if (isDemoMode()) return;
     if (isDesktopRuntime()) {
@@ -368,7 +375,7 @@ export const transport = {
 
   async checkForUpdate(): Promise<UpdateCheckResult> {
     if (!isDesktopRuntime()) {
-      return { available: false, version: null, body: null, current_version: '4.1.0' };
+      return { available: false, version: null, body: null, current_version: '5.0.0' };
     }
     return invoke<UpdateCheckResult>('check_for_update');
   },

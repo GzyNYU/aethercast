@@ -5,11 +5,14 @@ import initWasm, {
   wasm_empirical_crps,
   wasm_feels_like_c,
   wasm_isotonic_calibrate,
+  wasm_lcl_cloud_base_m,
   wasm_lead_time_factor,
   wasm_mad_z_scores,
   wasm_median,
+  wasm_moon_illumination_pct,
   wasm_nowcast_nudge_delta,
   wasm_quantile,
+  wasm_stargazing_score,
   wasm_wbgt_c,
   wasm_weighted_huber,
   wasm_wet_bulb_c,
@@ -290,4 +293,47 @@ export function isotonicCalibrateProbs(probs: number[], labels: number[]): numbe
     for (let k = 0; k < cnt; k++) out[idx[pos++]] = v;
   }
   return out;
+}
+
+export function lclCloudBaseM(tempC: number, dewPointVal: number): number {
+  if (wasmReady) return wasm_lcl_cloud_base_m(tempC, dewPointVal);
+  if (!Number.isFinite(tempC) || !Number.isFinite(dewPointVal)) return 0;
+  return Math.round(125 * Math.max(0, tempC - dewPointVal));
+}
+
+export function stargazingScore(
+  lowCloudPct: number,
+  midCloudPct: number,
+  highCloudPct: number,
+  humidityPct: number,
+  windMs: number,
+  precipProbPct: number
+): number {
+  if (wasmReady) {
+    return wasm_stargazing_score(
+      lowCloudPct,
+      midCloudPct,
+      highCloudPct,
+      humidityPct,
+      windMs,
+      precipProbPct
+    );
+  }
+  const c =
+    0.55 * Math.max(0, Math.min(100, lowCloudPct)) +
+    0.3 * Math.max(0, Math.min(100, midCloudPct)) +
+    0.15 * Math.max(0, Math.min(100, highCloudPct));
+  const rh = Math.min(18, Math.max(0, Math.max(0, Math.min(100, humidityPct)) - 65) * 0.45);
+  const w = Math.min(18, Math.max(0, Math.max(0, windMs) - 4) * 2.2);
+  const r = Math.min(30, Math.max(0, Math.min(100, precipProbPct)) * 0.35);
+  return Math.max(0, Math.min(100, 100 - c * 0.85 - rh - w - r));
+}
+
+export function moonIlluminationPct(unixTs: number): number {
+  if (wasmReady) return wasm_moon_illumination_pct(unixTs);
+  const synodic = 29.53058867;
+  const ref = 947182440;
+  const days = (unixTs - ref) / 86400;
+  const phase = (((days % synodic) + synodic) % synodic) / synodic;
+  return Math.max(0, Math.min(100, (1 - Math.cos(2 * Math.PI * phase)) * 50));
 }

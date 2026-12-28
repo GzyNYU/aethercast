@@ -1,0 +1,32 @@
+Categories:
+  - Science & Education
+  - Navigation
+License: MIT
+AuthorName: GzyNYU
+WebSite: https://gzynyu.github.io/aethercast/
+SourceCode: https://github.com/GzyNYU/aethercast
+IssueTracker: https://github.com/GzyNYU/aethercast/issues
+Changelog: https://github.com/GzyNYU/aethercast/blob/main/CHANGELOG.md
+
+AutoName: AetherCast
+Summary: Open-source multi-source weather fusion with METAR assimilation & radar
+
+RepoType: git
+Repo: https://github.com/GzyNYU/aethercast.git
+
+Builds:
+  - versionName: 5.0.0
+    versionCode: 50000
+    commit: v5.0.0
+    subdir: apps/desktop
+    rm:
+      - docs/demo
+    output: ../../target/aarch64-linux-android/release/bundle/apk/universal/release/app-universal-release.apk
+    build:
+      - npm --prefix ../web ci && npm --prefix ../web run build
+      - npm ci && npm run tauri android build -- --target aarch64 --apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 5.0.0
+CurrentVersionCode: 50000

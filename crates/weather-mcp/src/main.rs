@@ -142,6 +142,17 @@ fn tools_schema() -> Value {
                     },
                     "required": ["origin", "destination"]
                 }
+            },
+            {
+                "name": "get_pro_atmosphere",
+                "description": "Vertical atmospheric sounding (1000-300 hPa), 0C freezing level, LCL cloud base, CAPE, aviation flight category (VFR/MVFR/IFR/LIFR), stargazing score & marine swell/waves.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "City or coastal location" }
+                    },
+                    "required": ["query"]
+                }
             }
         ]
     })
@@ -442,6 +453,20 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
             }
             Ok(val)
         }
+        "get_pro_atmosphere" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: query"))?;
+            let city = engine
+                .search_cities(query, "en")
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Location not found: {query}"))?;
+            let pro = engine.get_pro_atmosphere_for_city(&city).await?;
+            Ok(serde_json::to_value(pro)?)
+        }
         other => Err(anyhow::anyhow!("Unknown tool: {other}")),
     }
 }
@@ -523,7 +548,7 @@ mod tests {
             .await
             .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 5);
         assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], UI_CARD_URI);
 
         let rlist = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" }))

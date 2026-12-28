@@ -19,6 +19,9 @@ const BacktestLabView = lazy(() => import('./views/BacktestLabView').then((m) =>
 const TripPlannerView = lazy(() =>
   import('./views/TripPlannerView').then((m) => ({ default: m.TripPlannerView }))
 );
+const ProWorkbenchView = lazy(() =>
+  import('./views/ProWorkbenchView').then((m) => ({ default: m.ProWorkbenchView }))
+);
 const TelemetrySettingsView = lazy(() =>
   import('./views/TelemetrySettingsView').then((m) => ({ default: m.TelemetrySettingsView }))
 );
@@ -303,6 +306,7 @@ export const App: React.FC = () => {
             {activeView === 'compare' && <CompareView />}
             {activeView === 'backtest' && <BacktestLabView />}
             {activeView === 'planner' && <TripPlannerView />}
+            {activeView === 'pro' && <ProWorkbenchView />}
             {activeView === 'telemetry' && <TelemetrySettingsView />}
           </Suspense>
         </main>

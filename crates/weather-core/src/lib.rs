@@ -748,6 +748,8 @@ mod tests {
             lon: Some(city.lon + 0.03),
             elevation_m: Some(city.elevation_m),
             distance_km: Some(4.0),
+            flight_category: Some("VFR".into()),
+            visibility_m: Some(16_093.0),
         };
         let meta = crate::fusion::apply_metar_nowcast_assimilation(
             &city,

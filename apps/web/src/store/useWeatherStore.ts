@@ -62,7 +62,7 @@ export const useWeatherStore = create<WeatherStore>()(
           const params = new URLSearchParams(window.location.search);
           const urlView = params.get('view') as ActiveView | null;
           const urlCity = params.get('city');
-          const validViews: ActiveView[] = ['cockpit', 'map', 'compare', 'backtest', 'planner', 'telemetry'];
+          const validViews: ActiveView[] = ['cockpit', 'map', 'compare', 'backtest', 'planner', 'pro', 'telemetry'];
 
           const persistedId = get().activeCityId;
           const resolvedId =

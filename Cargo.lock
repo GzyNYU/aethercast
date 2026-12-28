@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aethercast-desktop"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1327,6 +1327,17 @@ dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
  "zlib-rs",
+]
+
+[[package]]
+name = "flume"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da0e4dd2a88388a1f4ccc7c9ce104604dab68d9f408dc34cd45823d5a9069095"
+dependencies = [
+ "futures-core",
+ "futures-sink",
+ "spin",
 ]
 
 [[package]]
@@ -3510,6 +3521,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rumqttc"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1568e15fab2d546f940ed3a21f48bbbd1c494c90c99c4481339364a497f94a9"
+dependencies = [
+ "bytes",
+ "flume",
+ "futures-util",
+ "log",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "rusqlite"
 version = "0.32.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4032,6 +4057,15 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 7.0.8",
+]
+
+[[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+dependencies = [
+ "lock_api",
 ]
 
 [[package]]
@@ -5252,7 +5286,7 @@ dependencies = [
 
 [[package]]
 name = "weather-cli"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5265,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "weather-core"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "approx",
@@ -5291,11 +5325,11 @@ dependencies = [
 
 [[package]]
 name = "weather-math"
-version = "4.2.0"
+version = "5.0.0"
 
 [[package]]
 name = "weather-mcp"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5307,11 +5341,13 @@ dependencies = [
 
 [[package]]
 name = "weather-server"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "chrono",
  "futures",
+ "rumqttc",
  "serde",
  "serde_json",
  "tokio",
@@ -5319,12 +5355,13 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "url",
  "weather-core",
 ]
 
 [[package]]
 name = "weather-wasm"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "wasm-bindgen",
  "weather-math",

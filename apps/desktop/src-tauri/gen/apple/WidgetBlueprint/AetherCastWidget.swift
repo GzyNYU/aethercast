@@ -12,6 +12,7 @@ struct AetherCastSnapshot: Codable, TimelineEntry {
     let consensusPct: Int
     let precipProbPct: Int
     let wbgtC: Double
+    let metarDeltaC: Double?
     let updatedAtEpoch: Int64
 
     static let placeholder = AetherCastSnapshot(
@@ -24,6 +25,7 @@ struct AetherCastSnapshot: Codable, TimelineEntry {
         consensusPct: 88,
         precipProbPct: 20,
         wbgtC: 9.8,
+        metarDeltaC: -0.4,
         updatedAtEpoch: Int64(Date().timeIntervalSince1970)
     )
 }
@@ -61,6 +63,13 @@ struct AetherCastWidgetEntryView: View {
         switch family {
         case .accessoryInline:
             Text("\(entry.cityName) \(String(format: "%.0f°", entry.tempC)) · \(entry.consensusPct)%")
+        case .accessoryCircular:
+            Gauge(value: Double(entry.consensusPct), in: 0...100) {
+                Text("°")
+            } currentValueLabel: {
+                Text(String(format: "%.0f°", entry.tempC))
+            }
+            .gaugeStyle(.accessoryCircular)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(entry.cityName) · \(entry.condition)").font(.caption2).bold()
@@ -87,7 +96,8 @@ struct AetherCastWidgetEntryView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if family == .systemMedium {
-                    Text(String(format: "P10–P90: %.1f° – %.1f°C · WBGT %.1f°C", entry.p10C, entry.p90C, entry.wbgtC))
+                    let metarPart = entry.metarDeltaC.map { String(format: " · METAR %+.1f°", $0) } ?? ""
+                    Text(String(format: "P10–P90: %.1f° – %.1f°C · WBGT %.1f°C%@", entry.p10C, entry.p90C, entry.wbgtC, metarPart))
                         .font(.caption2)
                         .foregroundStyle(.cyan)
                 }
@@ -108,6 +118,6 @@ struct AetherCastWidget: Widget {
         }
         .configurationDisplayName("AetherCast Consensus")
         .description("Multi-source fused forecast with P10–P90 CQR uncertainty band and model agreement.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }

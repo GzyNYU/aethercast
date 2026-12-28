@@ -106,3 +106,32 @@ pub fn wasm_nowcast_nudge_delta(
     };
     weather_math::nowcast_nudge_at_lead(applied_t0, lead_hours, tau_hours)
 }
+
+#[wasm_bindgen]
+pub fn wasm_lcl_cloud_base_m(temp_c: f64, dew_point_c: f64) -> f64 {
+    weather_math::lcl_cloud_base_m(temp_c, dew_point_c)
+}
+
+#[wasm_bindgen]
+pub fn wasm_stargazing_score(
+    low_cloud_pct: f64,
+    mid_cloud_pct: f64,
+    high_cloud_pct: f64,
+    humidity_pct: f64,
+    wind_ms: f64,
+    precip_prob_pct: f64,
+) -> f64 {
+    weather_math::stargazing_score(
+        low_cloud_pct,
+        mid_cloud_pct,
+        high_cloud_pct,
+        humidity_pct,
+        wind_ms,
+        precip_prob_pct,
+    )
+}
+
+#[wasm_bindgen]
+pub fn wasm_moon_illumination_pct(unix_ts: f64) -> f64 {
+    weather_math::moon_illumination_pct(unix_ts as i64)
+}

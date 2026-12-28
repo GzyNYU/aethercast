@@ -173,8 +173,9 @@ pub fn collinearity_discount(provider_id: &str, active_ids: &[&str], lat: f64, l
 
 /// Apply 0–6h METAR ground-station bias nudging (nowcast assimilation) with:
 /// - Haversine distance & staleness gating (<= 45 km, -15..95 min)
-/// - Standard lapse-rate elevation alignment
-/// - ±6°C outlier clamp & exponential decay (`tau = 3.5h`, tapers to 0 at `h = 8`)
+/// - Standard lapse-rate elevation alignment (temperature + dew point)
+/// - Outlier clamps & exponential decay (`tau = 3.5h`, tapers to 0 at `h = 8`)
+/// - Multi-variable assimilation: temp, dew point (+ consistent RH), wind, and pressure
 /// - Mild near-term uncertainty tightening preserving `p10 <= p25 <= temp <= p75 <= p90`
 pub fn apply_metar_nowcast_assimilation(
     city: &City,
@@ -186,6 +187,9 @@ pub fn apply_metar_nowcast_assimilation(
     let first = hourly.first()?;
     let t0_ts = first.timestamp;
     let pre_temp = first.temp_c;
+    let pre_td = first.dew_point_c;
+    let pre_wind = first.wind_speed_ms;
+    let pre_pressure = first.pressure_hpa;
     let dist_km = metar.distance_km.or_else(|| {
         match (metar.lat, metar.lon) {
             (Some(mlat), Some(mlon)) => Some(weather_math::haversine_km(city.lat, city.lon, mlat, mlon)),
@@ -205,35 +209,97 @@ pub fn apply_metar_nowcast_assimilation(
         city.elevation_m,
     )?;
 
-    if applied_t0.abs() < 0.05 {
+    let elev_diff_m = metar
+        .elevation_m
+        .map(|se| city.elevation_m - se)
+        .unwrap_or(0.0);
+
+    let applied_td_t0 = metar
+        .dew_point_c
+        .filter(|v| v.is_finite() && (-90.0..=60.0).contains(v))
+        .map(|obs_td| {
+            let adj_td = obs_td - 0.002 * elev_diff_m;
+            (adj_td - pre_td).clamp(-6.0, 6.0) * confidence
+        });
+
+    let applied_wind_t0 = metar
+        .wind_speed_ms
+        .filter(|v| valid_wind(*v))
+        .map(|obs_w| (obs_w - pre_wind).clamp(-8.0, 8.0) * confidence * 0.75);
+
+    let applied_pressure_t0 = metar
+        .altimeter_hpa
+        .filter(|v| valid_pressure(*v))
+        .map(|obs_p| (obs_p - pre_pressure).clamp(-12.0, 12.0) * confidence * 0.85);
+
+    let has_temp_nudge = applied_t0.abs() >= 0.05;
+    let has_td_nudge = applied_td_t0.map(|d| d.abs() >= 0.1).unwrap_or(false);
+    let has_wind_nudge = applied_wind_t0.map(|d| d.abs() >= 0.1).unwrap_or(false);
+    let has_p_nudge = applied_pressure_t0.map(|d| d.abs() >= 0.1).unwrap_or(false);
+
+    if !has_temp_nudge && !has_td_nudge && !has_wind_nudge && !has_p_nudge {
         return None;
     }
 
     for pt in hourly.iter_mut() {
         let lead_h = (pt.timestamp - t0_ts) as f64 / 3600.0;
-        let delta = weather_math::nowcast_nudge_at_lead(applied_t0, lead_h, tau);
-        if delta.abs() < 1e-6 {
+        let delta_t = weather_math::nowcast_nudge_at_lead(applied_t0, lead_h, tau);
+        let delta_td = applied_td_t0
+            .map(|d| weather_math::nowcast_nudge_at_lead(d, lead_h, tau))
+            .unwrap_or(0.0);
+        let delta_w = applied_wind_t0
+            .map(|d| weather_math::nowcast_nudge_at_lead(d, lead_h, tau))
+            .unwrap_or(0.0);
+        let delta_p = applied_pressure_t0
+            .map(|d| weather_math::nowcast_nudge_at_lead(d, lead_h, tau))
+            .unwrap_or(0.0);
+
+        if delta_t.abs() < 1e-6
+            && delta_td.abs() < 1e-6
+            && delta_w.abs() < 1e-6
+            && delta_p.abs() < 1e-6
+        {
             continue;
         }
-        let tighten = (1.0 - 0.22 * confidence * (-lead_h / tau).exp()).clamp(0.7, 1.0);
-        let old_t = pt.temp_c;
-        let new_t = old_t + delta;
 
-        let lo_10 = (old_t - pt.temp_p10).max(0.0) * tighten;
-        let lo_25 = (old_t - pt.temp_p25).max(0.0) * tighten;
-        let hi_75 = (pt.temp_p75 - old_t).max(0.0) * tighten;
-        let hi_90 = (pt.temp_p90 - old_t).max(0.0) * tighten;
+        if delta_t.abs() >= 1e-6 {
+            let tighten = (1.0 - 0.22 * confidence * (-lead_h / tau).exp()).clamp(0.7, 1.0);
+            let old_t = pt.temp_c;
+            let new_t = old_t + delta_t;
 
-        pt.temp_c = round1(new_t);
-        pt.temp_p25 = round1(new_t - lo_25).min(pt.temp_c);
-        pt.temp_p10 = round1(new_t - lo_10).min(pt.temp_p25);
-        pt.temp_p75 = round1(new_t + hi_75).max(pt.temp_c);
-        pt.temp_p90 = round1(new_t + hi_90).max(pt.temp_p75);
-        pt.temp_min = round1(pt.temp_min + delta);
-        pt.temp_max = round1(pt.temp_max + delta);
+            let lo_10 = (old_t - pt.temp_p10).max(0.0) * tighten;
+            let lo_25 = (old_t - pt.temp_p25).max(0.0) * tighten;
+            let hi_75 = (pt.temp_p75 - old_t).max(0.0) * tighten;
+            let hi_90 = (pt.temp_p90 - old_t).max(0.0) * tighten;
+
+            pt.temp_c = round1(new_t);
+            pt.temp_p25 = round1(new_t - lo_25).min(pt.temp_c);
+            pt.temp_p10 = round1(new_t - lo_10).min(pt.temp_p25);
+            pt.temp_p75 = round1(new_t + hi_75).max(pt.temp_c);
+            pt.temp_p90 = round1(new_t + hi_90).max(pt.temp_p75);
+            pt.temp_min = round1(pt.temp_min + delta_t);
+            pt.temp_max = round1(pt.temp_max + delta_t);
+        }
+
+        if delta_td.abs() >= 1e-6 {
+            let new_td = (pt.dew_point_c + delta_td).min(pt.temp_c);
+            let t = pt.temp_c;
+            let rh = 100.0 * ((17.625 * new_td) / (243.04 + new_td) - (17.625 * t) / (243.04 + t)).exp();
+            pt.dew_point_c = round1(new_td);
+            pt.humidity_pct = round1(rh.clamp(5.0, 100.0));
+        } else {
+            pt.dew_point_c = round1(dew_point_c(pt.temp_c, pt.humidity_pct).min(pt.temp_c));
+        }
+
+        if delta_w.abs() >= 1e-6 {
+            pt.wind_speed_ms = round1((pt.wind_speed_ms + delta_w).max(0.0));
+        }
+
+        if delta_p.abs() >= 1e-6 {
+            pt.pressure_hpa = round1((pt.pressure_hpa + delta_p).clamp(870.0, 1085.0));
+        }
 
         pt.feels_like_c = round1(feels_like_c(pt.temp_c, pt.humidity_pct, pt.wind_speed_ms));
-        pt.dew_point_c = round1(dew_point_c(pt.temp_c, pt.humidity_pct));
         pt.wet_bulb_c = round1(wet_bulb_c(pt.temp_c, pt.humidity_pct));
         pt.wbgt_c = round1(wbgt_c(pt.temp_c, pt.humidity_pct, pt.wind_speed_ms, pt.uv_index));
         pt.vpd_kpa = round2(vpd_kpa(pt.temp_c, pt.humidity_pct));
@@ -271,6 +337,9 @@ pub fn apply_metar_nowcast_assimilation(
         confidence: round2(confidence),
         decay_tau_hours: tau,
         pre_assimilation_temp_c: round1(pre_temp),
+        applied_dew_point_delta_c: applied_td_t0.map(round2),
+        applied_wind_delta_ms: applied_wind_t0.map(round2),
+        applied_pressure_delta_hpa: applied_pressure_t0.map(round2),
     })
 }
 

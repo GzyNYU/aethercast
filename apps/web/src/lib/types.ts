@@ -289,6 +289,9 @@ export interface NowcastAssimilationMeta {
   confidence: number;
   decay_tau_hours: number;
   pre_assimilation_temp_c: number;
+  applied_dew_point_delta_c?: number | null;
+  applied_wind_delta_ms?: number | null;
+  applied_pressure_delta_hpa?: number | null;
 }
 
 export interface ProviderRunStatus {

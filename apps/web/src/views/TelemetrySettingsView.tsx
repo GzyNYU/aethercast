@@ -186,8 +186,8 @@ export const TelemetrySettingsView: React.FC = () => {
 
   const handleExportBackup = async () => {
     const payload = {
-      version: '4.1.0',
-      exported_at: new Date().toISOString(),
+      schema_version: 1,
+      exported_at_utc: Math.floor(Date.now() / 1000),
       cities,
       alert_rules: rules,
       prefs: localStorage.getItem('aethercast-v2-prefs'),
@@ -196,12 +196,12 @@ export const TelemetrySettingsView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `aethercast-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `aethercast-config-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify(lang === 'zh' ? '已导出本地配置备份 JSON' : 'Exported local config backup (JSON)');
+    notify(lang === 'zh' ? '已导出配置备份 JSON' : 'Exported config backup (JSON)');
   };
 
   const handleImportBackup = async (ev: React.ChangeEvent<HTMLInputElement>) => {
@@ -210,20 +210,34 @@ export const TelemetrySettingsView: React.FC = () => {
     try {
       const parsed = JSON.parse(await file.text());
       if (parsed.prefs) localStorage.setItem('aethercast-v2-prefs', String(parsed.prefs));
-      if (Array.isArray(parsed.alert_rules)) {
-        for (const r of parsed.alert_rules) {
-          await transport.upsertAlertRule(r);
+      if (runtimeKind() === 'web' && !import.meta.env.VITE_DEMO_MODE) {
+        const res = await fetch('/api/config/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schema_version: parsed.schema_version ?? 1,
+            exported_at_utc: parsed.exported_at_utc ?? Math.floor(Date.now() / 1000),
+            cities: Array.isArray(parsed.cities) ? parsed.cities : [],
+            alert_rules: Array.isArray(parsed.alert_rules) ? parsed.alert_rules : [],
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } else {
+        if (Array.isArray(parsed.alert_rules)) {
+          for (const r of parsed.alert_rules) {
+            await transport.upsertAlertRule(r);
+          }
         }
-      }
-      if (Array.isArray(parsed.cities)) {
-        for (const c of parsed.cities) {
-          await transport.addCity(c);
+        if (Array.isArray(parsed.cities)) {
+          for (const c of parsed.cities) {
+            await transport.addCity(c);
+          }
         }
       }
       await loadAll();
       notify(lang === 'zh' ? '配置备份已导入！' : 'Imported config backup!');
     } catch {
-      notify(lang === 'zh' ? '备份文件解析失败' : 'Invalid backup JSON');
+      notify(lang === 'zh' ? '备份文件解析或导入失败' : 'Invalid backup JSON or import rejected');
     }
     ev.target.value = '';
   };
@@ -246,18 +260,6 @@ export const TelemetrySettingsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleExportBackup}
-            className="px-3 py-1.5 rounded-xl text-xs glass-card hover:border-emerald-400/50 text-emerald-300 flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {lang === 'zh' ? '导出配置' : 'Export JSON'}
-          </button>
-          <label className="px-3 py-1.5 rounded-xl text-xs glass-card hover:border-cyan-400/50 text-cyan-300 flex items-center gap-1.5 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-            {lang === 'zh' ? '导入配置' : 'Import JSON'}
-            <input type="file" accept="application/json" className="hidden" onChange={handleImportBackup} />
-          </label>
           <button
             onClick={loadAll}
             className="px-3 py-1.5 rounded-xl text-xs glass-card hover:border-sky-400/50 flex items-center gap-1.5 cursor-pointer"
@@ -330,6 +332,54 @@ export const TelemetrySettingsView: React.FC = () => {
                 : lang === 'zh' ? '发送测试推送' : 'Test Push'
               : lang === 'zh' ? '复制 Watch CLI 命令' : 'Copy Watch CLI'}
           </button>
+        </div>
+      </div>
+
+      {/* Config Backup & Developer API */}
+      <div className="glass-panel rounded-2xl p-5 space-y-3 border border-emerald-500/25">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Code2 className="w-4 h-4 text-emerald-400" />
+            <h3 className="font-semibold text-sm">
+              {lang === 'zh' ? '配置备份恢复与开发者 OpenAPI 3.1' : 'Config Backup & Developer API'}
+            </h3>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            {lang === 'zh'
+              ? `${cities.length} 城市 · ${rules.length} 条规则`
+              : `${cities.length} cities · ${rules.length} rules`}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            onClick={handleExportBackup}
+            className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 hover:bg-emerald-500/25 text-emerald-300 flex items-center gap-1.5 cursor-pointer font-medium"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '导出配置 JSON' : 'Export Config JSON'}
+          </button>
+          <label className="px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/35 hover:bg-cyan-500/25 text-cyan-300 flex items-center gap-1.5 cursor-pointer font-medium">
+            <Upload className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '导入配置 JSON' : 'Import Config JSON'}
+            <input type="file" accept="application/json" className="hidden" onChange={handleImportBackup} />
+          </label>
+          <a
+            href="/api/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 rounded-xl glass-card hover:border-sky-400/50 text-sky-300 flex items-center gap-1.5 font-medium"
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '交互式 API 文档 (/api/docs)' : 'Interactive API Docs (/api/docs)'}
+          </a>
+          <a
+            href="/api/openapi.json"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 rounded-xl glass-card hover:border-violet-400/50 text-violet-300 flex items-center gap-1.5 font-mono"
+          >
+            /api/openapi.json
+          </a>
         </div>
       </div>
 

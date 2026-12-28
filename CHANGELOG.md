@@ -2,6 +2,19 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Multi-Variable 0–6h METAR Assimilation** — Extends `apply_metar_nowcast_assimilation` beyond temperature to assimilate airport dew point (with consistent Magnus RH recalculation and `Td <= T`), wind speed, and altimeter pressure with exponential decay and bounds checking; surfaces compact `Td`, `Wind`, and `P` delta pills inside `MetarTruthCard`.
+- **Automated METAR Benchmark SVG & 6h Verification Cadence** — Added `--svg-out` and pure-Rust `render_metar_benchmark_svg` to `aethercast verify-score`, updated `.github/workflows/verify-metar.yml` to run every 6 hours, generated `docs/assets/metar-benchmark.svg`, and embedded it in `README.md`.
+- **OpenAPI 3.1 Specification & Zero-CDN API Explorer** — Added `GET /api/openapi.json` (`3.1.0`) and self-contained interactive `GET /api/docs` with live GET "Try It" requests.
+- **Config Export / Import REST & UI** — Added `GET /api/config/export` (`schema_version: 1`) and bearer-guarded `POST /api/config/import`, paired with a **Config Backup & Developer API** card in `TelemetrySettingsView`.
+- **Bilingual Desktop Tray Menu & Global Shortcuts Modal** — Syncs all resident macOS/desktop tray menu labels dynamically between `zh` and `en`, and adds `ShortcutsModal` (`?`, `1–7`, `R`, `Esc`, `⌘K`/`Ctrl+K`, `⌘⇧W`/`Ctrl+Shift+W`).
+- **MCP Tool Annotations & Advisory Security Audit** — Added `annotations` (`title`, `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`) to all 6 MCP tools, OCI metadata labels in `Dockerfile.mcp`, HTTP integration tests in `weather-server`, frontend unit/store Vitest suites, and an advisory `security` job in `.github/workflows/ci.yml`.
+
+### Changed
+- **Modular Codebase Splits** — Split `open_meteo.rs` (1,408 LOC) into 7 focused modules under `providers/open_meteo/`, and extracted `SkewTSoundingSvg`, `HodographSvg`, `CockpitAlertsStack`, `CockpitMetricsGrid`, `tripPlannerConfig`, and `TripHeroCard`.
+
 ## [5.1.0] — 2026-12-28
 
 ### Added

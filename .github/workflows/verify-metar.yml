@@ -2,7 +2,7 @@ name: Independent METAR Verification
 
 on:
   schedule:
-    - cron: "15 0,12 * * *"
+    - cron: "15 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -32,9 +32,10 @@ jobs:
           --pending docs/verification/forecasts_pending.jsonl
           --scores docs/verification/metar_scores.json
           --benchmark-md docs/BENCHMARKS.md
+          --svg-out docs/assets/metar-benchmark.svg
       - name: Commit verification updates
         run: |
-          git add docs/verification/ docs/BENCHMARKS.md
+          git add docs/verification/ docs/BENCHMARKS.md docs/assets/metar-benchmark.svg
           if git diff --cached --quiet; then
             echo "No verification updates."
             exit 0

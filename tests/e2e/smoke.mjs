@@ -156,10 +156,25 @@ async function main() {
     if (!winRes.ok || !Array.isArray(winJson.windows) || winJson.windows.length < 1) {
       throw new Error(`Best window endpoint failed: HTTP ${winRes.status}`);
     }
+    const specRes = await fetch(`${SERVER_URL}/api/openapi.json`);
+    const specJson = await specRes.json();
+    if (!specRes.ok || specJson.openapi !== '3.1.0') {
+      throw new Error(`OpenAPI endpoint failed: HTTP ${specRes.status}`);
+    }
+    const docsRes = await fetch(`${SERVER_URL}/api/docs`);
+    const docsHtml = await docsRes.text();
+    if (!docsRes.ok || !docsRes.headers.get('content-type')?.includes('text/html') || !docsHtml.includes('/api/openapi.json')) {
+      throw new Error(`API docs endpoint failed: HTTP ${docsRes.status}`);
+    }
+    const exportRes = await fetch(`${SERVER_URL}/api/config/export`);
+    const exportJson = await exportRes.json();
+    if (!exportRes.ok || exportJson.schema_version !== 1 || !Array.isArray(exportJson.cities)) {
+      throw new Error(`Config export endpoint failed: HTTP ${exportRes.status}`);
+    }
     if (proJson.sounding.length < 4) {
       throw new Error(`Pro sounding unexpectedly short: ${proJson.sounding.length}`);
     }
-    console.log(`[e2e] v5.1 APIs OK (SVG, 1-bit PNG ${pngBuf.length}B, Window x${winJson.windows.length}, HA, Pro ${proJson.sounding.length} lvls, /metrics)`);
+    console.log(`[e2e] v5.1 APIs + OpenAPI 3.1 OK (SVG, 1-bit PNG ${pngBuf.length}B, Window x${winJson.windows.length}, HA, Pro ${proJson.sounding.length} lvls, /metrics, /api/docs, /api/config/export)`);
 
     chrome = spawn(
       chromeBin,
@@ -217,6 +232,17 @@ async function main() {
       const snap = await cdp.eval(`document.body?.innerText?.slice(0, 400) || ''`).catch(() => '');
       throw new Error(`Cockpit view failed to render within 20s.\nText: ${snap}\nErrors: ${cdp.errors.join(' | ')}`);
     }
+
+    // 1b. Keyboard shortcuts modal check (? to open, Escape to close)
+    await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))`);
+    await sleep(200);
+    const modalOpened = await cdp.eval(`Boolean(document.querySelector('[data-testid="shortcuts-modal"]'))`);
+    if (!modalOpened) throw new Error('ShortcutsModal did not open on "?" key');
+    await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(200);
+    const modalClosed = await cdp.eval(`!document.querySelector('[data-testid="shortcuts-modal"]')`);
+    if (!modalClosed) throw new Error('ShortcutsModal did not close on Escape key');
+    console.log('[e2e] ShortcutsModal (? / Esc) OK');
 
     // 2. Navigate across primary tabs and assert each renders with 0 uncaught errors
     const views = [

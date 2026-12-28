@@ -71,6 +71,8 @@ enum Commands {
         scores: PathBuf,
         #[arg(long, default_value = "docs/BENCHMARKS.md")]
         benchmark_md: PathBuf,
+        #[arg(long, default_value = "docs/assets/metar-benchmark.svg")]
+        svg_out: PathBuf,
     },
     /// Active weather sentinel: evaluate forecast thresholds & dispatch Webhook / ntfy alerts
     Watch {
@@ -297,6 +299,201 @@ fn render_metar_verification_section(store: &MetarScoresStore) -> String {
     }
     lines.push("".to_string());
     lines.join("\n")
+}
+
+fn escape_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn render_metar_benchmark_svg(store: &MetarScoresStore) -> String {
+    let mut by_model: BTreeMap<String, BTreeMap<u8, &VerificationBucket>> = BTreeMap::new();
+    for b in &store.buckets {
+        by_model
+            .entry(b.model_id.clone())
+            .or_default()
+            .insert(b.lead_hours, b);
+    }
+
+    let label_for = |id: &str| -> &'static str {
+        match id {
+            "aethercast_fused" => "AetherCast Fused (Assimilated)",
+            "aethercast_pre_assim" => "AetherCast Fused (Pre-Assim)",
+            "open_meteo_ecmwf" => "ECMWF IFS",
+            "open_meteo_aifs" => "ECMWF AIFS (AI)",
+            "open_meteo_icon" => "DWD ICON",
+            "open_meteo_gfs" => "NOAA GFS",
+            "open_meteo_jma" => "JMA GSM/MSM",
+            "open_meteo_gem" => "CMC GEM",
+            "open_meteo_hrrr" => "NOAA HRRR (3km)",
+            "open_meteo_arome" => "Météo-France AROME (2km)",
+            "open_meteo_ukmo" => "UK Met Office",
+            "met_norway" => "MET Norway",
+            _ => "Unknown Model",
+        }
+    };
+
+    let color_for = |id: &str| -> &'static str {
+        match id {
+            "aethercast_fused" => "#10b981",
+            "aethercast_pre_assim" => "#34d399",
+            "open_meteo_ecmwf" => "#38bdf8",
+            "open_meteo_aifs" => "#a855f7",
+            "open_meteo_gfs" => "#f59e0b",
+            "open_meteo_icon" => "#60a5fa",
+            _ => "#64748b",
+        }
+    };
+
+    struct BarRow {
+        id: String,
+        label: String,
+        mae: f64,
+        samples: u64,
+        leads: Vec<u8>,
+    }
+
+    let mut rows: Vec<BarRow> = Vec::new();
+    for (model_id, leads) in &by_model {
+        let mut total_n = 0u64;
+        let mut weighted_err = 0.0;
+        let mut lead_list = Vec::new();
+        for (&lh, b) in leads {
+            if b.count > 0 {
+                total_n += b.count;
+                weighted_err += b.abs_err_sum;
+                lead_list.push(lh);
+            }
+        }
+        if total_n > 0 {
+            let lbl = label_for(model_id);
+            rows.push(BarRow {
+                label: if lbl == "Unknown Model" {
+                    model_id.clone()
+                } else {
+                    lbl.to_string()
+                },
+                id: model_id.clone(),
+                mae: weighted_err / total_n as f64,
+                samples: total_n,
+                leads: lead_list,
+            });
+        }
+    }
+    rows.sort_by(|a, b| a.mae.partial_cmp(&b.mae).unwrap_or(std::cmp::Ordering::Equal));
+    rows.truncate(10);
+
+    let updated = chrono::DateTime::from_timestamp(store.updated_at_utc, 0)
+        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_else(|| "Pending".into());
+
+    let max_mae = rows
+        .iter()
+        .map(|r| r.mae)
+        .fold(1.0_f64, f64::max)
+        .max(1.5)
+        * 1.12;
+
+    let mut active_leads: Vec<u8> = store
+        .buckets
+        .iter()
+        .filter(|b| b.count > 0)
+        .map(|b| b.lead_hours)
+        .collect();
+    active_leads.sort();
+    active_leads.dedup();
+
+    let mut svg = String::new();
+    svg.push_str(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="820" height="400" viewBox="0 0 820 400" role="img" aria-label="AetherCast Live Airport METAR Verification Leaderboard">"#,
+    );
+    svg.push_str(
+        r##"<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#0b1120"/>
+    <stop offset="100%" stop-color="#111a2e"/>
+  </linearGradient>
+</defs>
+<rect width="820" height="400" rx="18" fill="url(#bg)" stroke="#1e293b" stroke-width="1.5"/>"##,
+    );
+
+    svg.push_str(r##"<text x="30" y="42" fill="#f8fafc" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="18" font-weight="700">Live Out-of-Sample Airport METAR Benchmark</text>"##);
+    svg.push_str(&format!(
+        r##"<text x="30" y="64" fill="#94a3b8" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5">Updated {} · {} scored pairs · {} pending targets · Lower MAE is better</text>"##,
+        escape_xml(&updated),
+        store.total_scored_pairs,
+        store.pending_count
+    ));
+
+    // Lead-time badges on top right
+    let badge_leads = [6u8, 12, 24, 48];
+    for (i, lh) in badge_leads.iter().enumerate() {
+        let active = active_leads.contains(lh);
+        let x = 576 + i * 54;
+        let fill = if active { "#064e3b" } else { "#0f172a" };
+        let stroke = if active { "#10b981" } else { "#334155" };
+        let text_fill = if active { "#6ee7b7" } else { "#64748b" };
+        svg.push_str(&format!(
+            r##"<rect x="{x}" y="26" width="46" height="22" rx="11" fill="{fill}" stroke="{stroke}" stroke-width="1"/>
+<text x="{}" y="41" text-anchor="middle" fill="{text_fill}" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5" font-weight="600">+{lh}h</text>"##,
+            x + 23
+        ));
+    }
+
+    svg.push_str(r##"<line x1="30" y1="80" x2="790" y2="80" stroke="#1e293b" stroke-width="1"/>"##);
+
+    if rows.is_empty() {
+        svg.push_str(
+            r##"<text x="410" y="210" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14">Awaiting first +6h airport METAR maturation window...</text>"##,
+        );
+    } else {
+        let bar_x = 275.0;
+        let max_bar_w = 405.0;
+        let start_y = 104.0;
+        let row_h = 27.5;
+        for (idx, row) in rows.iter().enumerate() {
+            let y = start_y + idx as f64 * row_h;
+            let bar_w = ((row.mae / max_mae) * max_bar_w).max(6.0);
+            let color = color_for(&row.id);
+            let is_fused = row.id == "aethercast_fused";
+            if is_fused {
+                svg.push_str(&format!(
+                    r##"<rect x="24" y="{:.1}" width="772" height="24" rx="6" fill="#10b981" fill-opacity="0.10" stroke="#10b981" stroke-opacity="0.28"/>"##,
+                    y - 4.0
+                ));
+            }
+            let lbl_fill = if is_fused { "#6ee7b7" } else { "#e2e8f0" };
+            let lbl_weight = if is_fused { "700" } else { "500" };
+            svg.push_str(&format!(
+                r##"<text x="34" y="{ty:.1}" fill="{lbl_fill}" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="{lbl_weight}">#{idx_p}  {lbl}</text>
+<rect x="{bx:.0}" y="{by:.1}" width="{mw:.0}" height="12" rx="6" fill="#1e293b"/>
+<rect x="{bx:.0}" y="{by:.1}" width="{bw:.1}" height="12" rx="6" fill="{color}"/>
+<text x="692" y="{ty:.1}" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">{mae:.2}°C</text>
+<text x="786" y="{ty:.1}" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n={samples}</text>"##,
+                ty = y + 12.0,
+                lbl_fill = lbl_fill,
+                lbl_weight = lbl_weight,
+                idx_p = idx + 1,
+                lbl = escape_xml(&row.label),
+                bx = bar_x,
+                by = y + 2.0,
+                mw = max_bar_w,
+                bw = bar_w,
+                color = color,
+                mae = row.mae,
+                samples = row.samples
+            ));
+            let _ = row.leads.len();
+        }
+    }
+
+    svg.push_str(
+        r##"<text x="30" y="382" fill="#475569" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10">Source: Automated 6h cadence via .github/workflows/verify-metar.yml · Real airport METAR thermometers (zero ERA5 dependency) · github.com/GzyNYU/aethercast</text>"##,
+    );
+    svg.push_str("</svg>\n");
+    svg
 }
 
 fn upsert_verify_section(md_path: &PathBuf, section: &str) -> Result<()> {
@@ -732,6 +929,7 @@ async fn main() -> Result<()> {
             pending,
             scores,
             benchmark_md,
+            svg_out,
         } => {
             let now_utc = Utc::now().timestamp();
             let all_pending: Vec<PendingVerificationRecord> = std::fs::read_to_string(&pending)
@@ -830,11 +1028,16 @@ async fn main() -> Result<()> {
 
             let section = render_metar_verification_section(&store);
             upsert_verify_section(&benchmark_md, &section)?;
+            if let Some(parent) = svg_out.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&svg_out, render_metar_benchmark_svg(&store))?;
             println!(
-                "Scored {scored_now} matured records ({} total scored, {} pending) -> {}",
+                "Scored {scored_now} matured records ({} total scored, {} pending) -> {} & {}",
                 store.total_scored_pairs,
                 store.pending_count,
-                benchmark_md.display()
+                benchmark_md.display(),
+                svg_out.display()
             );
         }
         Commands::Watch {
@@ -949,4 +1152,52 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_render_metar_benchmark_svg() {
+        let store = MetarScoresStore {
+            updated_at_utc: 1798440465,
+            pending_count: 133,
+            total_scored_pairs: 11,
+            buckets: vec![
+                VerificationBucket {
+                    model_id: "aethercast_fused".into(),
+                    lead_hours: 6,
+                    abs_err_sum: 11.77,
+                    bias_sum: -7.57,
+                    count: 11,
+                },
+                VerificationBucket {
+                    model_id: "open_meteo_ecmwf".into(),
+                    lead_hours: 6,
+                    abs_err_sum: 17.4,
+                    bias_sum: -11.8,
+                    count: 11,
+                },
+                VerificationBucket {
+                    model_id: "open_meteo_aifs".into(),
+                    lead_hours: 12,
+                    abs_err_sum: 10.5,
+                    bias_sum: -5.0,
+                    count: 10,
+                },
+            ],
+        };
+        let svg = render_metar_benchmark_svg(&store);
+        assert!(svg.starts_with("<svg"));
+        assert!(svg.contains("AetherCast Fused (Assimilated)"));
+        assert!(svg.contains("ECMWF IFS"));
+        assert!(svg.contains("ECMWF AIFS (AI)"));
+        assert!(svg.contains("+6h"));
+        assert!(svg.contains("+12h"));
+        assert!(svg.contains("11 scored pairs"));
+        assert!(svg.contains("133 pending targets"));
+        assert!(svg.contains("#10b981"));
+        assert!(svg.trim_end().ends_with("</svg>"));
+    }
 }

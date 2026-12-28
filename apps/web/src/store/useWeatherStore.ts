@@ -200,14 +200,14 @@ export const useWeatherStore = create<WeatherStore>()(
         set({ unit });
         // Re-sync native desktop tray title with updated unit (hits cache instantaneously!)
         const id = get().activeCityId;
-        if (id && '__TAURI_INTERNALS__' in window) {
+        if (id && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
           get().selectCity(id, false);
         }
       },
       setLang(lang) {
         set({ lang });
         const id = get().activeCityId;
-        if (id && '__TAURI_INTERNALS__' in window) {
+        if (id && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
           get().selectCity(id, false);
         }
       },

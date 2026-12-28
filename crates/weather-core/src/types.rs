@@ -342,6 +342,12 @@ pub struct NowcastAssimilationMeta {
     pub confidence: f64,
     pub decay_tau_hours: f64,
     pub pre_assimilation_temp_c: f64,
+    #[serde(default)]
+    pub applied_dew_point_delta_c: Option<f64>,
+    #[serde(default)]
+    pub applied_wind_delta_ms: Option<f64>,
+    #[serde(default)]
+    pub applied_pressure_delta_hpa: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

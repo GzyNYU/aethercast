@@ -1,6 +1,9 @@
+#![recursion_limit = "256"]
+
 mod card;
 mod metrics;
 mod mqtt;
+mod openapi;
 
 use axum::{
     extract::{Path, Query, Request, State},
@@ -149,23 +152,30 @@ fn default_card_units() -> String {
     "metric".to_string()
 }
 
-/// Optional Bearer token guard when `AETHERCAST_ADMIN_TOKEN` is set in env.
+#[derive(Clone)]
+struct AdminToken(Option<String>);
+
+/// Optional Bearer token guard driven by `AdminToken` extension (`AETHERCAST_ADMIN_TOKEN`).
 async fn admin_auth_middleware(req: Request, next: Next) -> Response {
-    if let Ok(expected) = std::env::var("AETHERCAST_ADMIN_TOKEN") {
-        if !expected.trim().is_empty() {
-            let auth_ok = req
-                .headers()
-                .get(axum::http::header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .map(|h| h == format!("Bearer {}", expected.trim()))
-                .unwrap_or(false);
-            if !auth_ok {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({ "error": "Unauthorized: set Authorization: Bearer <AETHERCAST_ADMIN_TOKEN>" })),
-                )
-                    .into_response();
-            }
+    let expected = req
+        .extensions()
+        .get::<AdminToken>()
+        .and_then(|t| t.0.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(expected_tok) = expected {
+        let auth_ok = req
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .map(|h| h == format!("Bearer {expected_tok}"))
+            .unwrap_or(false);
+        if !auth_ok {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "Unauthorized: set Authorization: Bearer <AETHERCAST_ADMIN_TOKEN>" })),
+            )
+                .into_response();
         }
     }
     next.run(req).await
@@ -194,19 +204,19 @@ fn build_cors_layer() -> CorsLayer {
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with(tracing_subscriber::fmt::layer())
-        .init();
-
-    let engine = Arc::new(WeatherEngine::new_default()?);
+fn build_router(
+    engine: Arc<WeatherEngine>,
+    admin_token: Option<String>,
+    static_dir: Option<PathBuf>,
+) -> Router {
     let cors = build_cors_layer();
 
     // Read-only public routes
     let read_routes = Router::new()
         .route("/health", get(health))
+        .route("/openapi.json", get(get_openapi_spec))
+        .route("/docs", get(get_api_docs))
+        .route("/config/export", get(export_config))
         .route("/cities", get(list_cities))
         .route("/cities/search", get(search_cities))
         .route("/weather/city/{id}", get(get_city_weather))
@@ -238,26 +248,40 @@ async fn main() -> anyhow::Result<()> {
         .route("/alerts/rules", post(upsert_alert_rule))
         .route("/alerts/rules/{id}", delete(delete_alert_rule))
         .route("/alerts/test-webhook", post(test_webhook))
-        .layer(middleware::from_fn(admin_auth_middleware));
+        .route("/config/import", post(import_config))
+        .layer(middleware::from_fn(admin_auth_middleware))
+        .layer(axum::Extension(AdminToken(admin_token)));
 
     let api = read_routes.merge(protected_routes);
-
-    let static_dir = std::env::var("AETHERCAST_STATIC_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("apps/web/dist"));
 
     let mut app = Router::new()
         .route("/metrics", get(get_metrics))
         .nest("/api", api)
-        .with_state(engine.clone())
+        .with_state(engine)
         .layer(cors)
         .layer(CompressionLayer::new());
 
-    if static_dir.exists() {
-        let index_html = static_dir.join("index.html");
-        let serve = ServeDir::new(&static_dir).fallback(ServeFile::new(index_html));
+    if let Some(dir) = static_dir.filter(|p| p.exists()) {
+        let index_html = dir.join("index.html");
+        let serve = ServeDir::new(&dir).fallback(ServeFile::new(index_html));
         app = app.fallback_service(serve);
     }
+    app
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(tracing_subscriber::fmt::layer())
+        .init();
+
+    let engine = Arc::new(WeatherEngine::new_default()?);
+    let admin_token = std::env::var("AETHERCAST_ADMIN_TOKEN").ok();
+    let static_dir = std::env::var("AETHERCAST_STATIC_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("apps/web/dist"));
+    let app = build_router(engine.clone(), admin_token, Some(static_dir));
 
     // Security default: bind 127.0.0.1 unless BIND_HOST=0.0.0.0 is explicitly configured
     let bind_ip: IpAddr = std::env::var("BIND_HOST")
@@ -342,6 +366,74 @@ async fn main() -> anyhow::Result<()> {
 
 async fn health() -> impl IntoResponse {
     Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn get_openapi_spec() -> impl IntoResponse {
+    Json(openapi::openapi_spec())
+}
+
+async fn get_api_docs() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        openapi::interactive_docs_html(),
+    )
+}
+
+#[derive(serde::Serialize, Deserialize)]
+struct ConfigBackupPayload {
+    #[serde(default = "default_schema_version")]
+    schema_version: u32,
+    #[serde(default)]
+    exported_at_utc: i64,
+    #[serde(default)]
+    cities: Vec<City>,
+    #[serde(default)]
+    alert_rules: Vec<CustomAlertRule>,
+}
+
+fn default_schema_version() -> u32 {
+    1
+}
+
+async fn export_config(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {
+    let payload = ConfigBackupPayload {
+        schema_version: 1,
+        exported_at_utc: chrono::Utc::now().timestamp(),
+        cities: e.list_cities()?,
+        alert_rules: e.list_alert_rules(None)?,
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"aethercast-config.json\"",
+            ),
+        ],
+        Json(payload),
+    ))
+}
+
+async fn import_config(
+    State(e): State<AppState>,
+    Json(payload): Json<ConfigBackupPayload>,
+) -> Result<impl IntoResponse, ApiError> {
+    let mut imported_cities = 0usize;
+    let mut imported_rules = 0usize;
+    for city in payload.cities {
+        e.add_city(city)?;
+        imported_cities += 1;
+    }
+    for rule in payload.alert_rules {
+        e.upsert_alert_rule(rule)?;
+        imported_rules += 1;
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "schema_version": payload.schema_version,
+        "imported_cities": imported_cities,
+        "imported_rules": imported_rules,
+    })))
 }
 
 async fn get_metrics(State(e): State<AppState>) -> Result<impl IntoResponse, ApiError> {
@@ -690,9 +782,147 @@ async fn test_webhook(
         ntfy_topic: body.ntfy_topic,
         ..Default::default()
     };
-    let msg = body
-        .message
-        .unwrap_or_else(|| "AetherCast v4.1 test alert — Sentinel webhook is connected.".to_string());
+    let msg = body.message.unwrap_or_else(|| {
+        format!(
+            "AetherCast v{} test alert — Sentinel webhook is connected.",
+            env!("CARGO_PKG_VERSION")
+        )
+    });
     let delivered = dispatch_notification(&e.client, &cfg, "AetherCast Test Alert", &msg).await?;
     Ok(Json(json!({ "ok": true, "delivered": delivered })))
+}
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+    use axum::body::Body;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    fn test_app(admin_token: Option<&str>) -> Router {
+        let engine = Arc::new(WeatherEngine::new_in_memory().expect("in-memory engine"));
+        build_router(engine, admin_token.map(String::from), None)
+    }
+
+    #[tokio::test]
+    async fn test_health_and_cities_endpoints() {
+        let app = test_app(None);
+        let resp = app
+            .clone()
+            .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let val: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(val["status"], "ok");
+
+        let cities_resp = app
+            .oneshot(Request::get("/api/cities").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(cities_resp.status(), StatusCode::OK);
+        let cbody = cities_resp.into_body().collect().await.unwrap().to_bytes();
+        let cities: serde_json::Value = serde_json::from_slice(&cbody).unwrap();
+        assert!(cities.as_array().unwrap().len() >= 4);
+    }
+
+    #[tokio::test]
+    async fn test_admin_bearer_auth_guard() {
+        let app = test_app(Some("secret-tok"));
+        let unauth = app
+            .clone()
+            .oneshot(Request::post("/api/cache/clear").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let authed = app
+            .oneshot(
+                Request::post("/api/cache/clear")
+                    .header(header::AUTHORIZATION, "Bearer secret-tok")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(authed.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_openapi_docs_and_config_backup_round_trip() {
+        let app = test_app(Some("tok"));
+
+        let spec_resp = app
+            .clone()
+            .oneshot(Request::get("/api/openapi.json").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(spec_resp.status(), StatusCode::OK);
+        let spec_bytes = spec_resp.into_body().collect().await.unwrap().to_bytes();
+        let spec: serde_json::Value = serde_json::from_slice(&spec_bytes).unwrap();
+        assert_eq!(spec["openapi"], "3.1.0");
+        assert!(spec["paths"]["/api/config/export"].is_object());
+        assert!(spec["paths"]["/api/config/import"].is_object());
+        assert!(spec["paths"]["/api/window/{city_id}"].is_object());
+
+        let docs_resp = app
+            .clone()
+            .oneshot(Request::get("/api/docs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(docs_resp.status(), StatusCode::OK);
+        assert!(docs_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("text/html"));
+        let docs_html = String::from_utf8(
+            docs_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(docs_html.contains("/api/openapi.json"));
+        assert!(!docs_html.contains("cdn."));
+
+        let export_resp = app
+            .clone()
+            .oneshot(Request::get("/api/config/export").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(export_resp.status(), StatusCode::OK);
+        let export_bytes = export_resp.into_body().collect().await.unwrap().to_bytes();
+        let backup: serde_json::Value = serde_json::from_slice(&export_bytes).unwrap();
+        assert_eq!(backup["schema_version"], 1);
+        assert!(backup["cities"].as_array().unwrap().len() >= 4);
+
+        let unauth_import = app
+            .clone()
+            .oneshot(
+                Request::post("/api/config/import")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(export_bytes.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_import.status(), StatusCode::UNAUTHORIZED);
+
+        let ok_import = app
+            .oneshot(
+                Request::post("/api/config/import")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, "Bearer tok")
+                    .body(Body::from(export_bytes))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_import.status(), StatusCode::OK);
+        let imp_bytes = ok_import.into_body().collect().await.unwrap().to_bytes();
+        let imp: serde_json::Value = serde_json::from_slice(&imp_bytes).unwrap();
+        assert_eq!(imp["ok"], true);
+        assert!(imp["imported_cities"].as_u64().unwrap() >= 4);
+    }
 }

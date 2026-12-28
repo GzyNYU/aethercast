@@ -83,3 +83,22 @@ jobs:
         run: cargo build -p weather-server
       - name: Run headless Chrome smoke suite
         run: node tests/e2e/smoke.mjs
+
+  security:
+    name: Dependency Security Audit (Advisory)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: npm audit (advisory)
+        continue-on-error: true
+        run: npm --prefix apps/web audit --audit-level=high
+      - name: cargo audit (advisory)
+        continue-on-error: true
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -9,6 +9,9 @@ RUN sed -i '/apps\/desktop\/src-tauri/d; /crates\/weather-wasm/d' Cargo.toml && 
     cargo build --release -p weather-mcp
 
 FROM debian:bookworm-slim AS runtime
+LABEL org.opencontainers.image.source="https://github.com/GzyNYU/aethercast"
+LABEL org.opencontainers.image.description="AetherCast zero-key multi-source weather fusion MCP server"
+LABEL org.opencontainers.image.licenses="MIT"
 RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=rust-builder /app/target/release/aethercast-mcp /usr/local/bin/aethercast-mcp
 ENV AETHERCAST_DISABLE_KEYRING=1

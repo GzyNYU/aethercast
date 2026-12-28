@@ -1,35 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Bike,
   BookmarkPlus,
   Calendar,
   CalendarCheck,
-  Camera,
-  Car,
   CheckCircle2,
   Clock,
-  Coffee,
-  Compass,
   Droplets,
   Loader2,
   MapPin,
   Search,
   Share2,
   ShieldAlert,
-  ShieldCheck,
   Shirt,
   Sparkles,
   Sun,
-  Sunrise,
-  Sunset,
-  Tent,
-  Thermometer,
   Umbrella,
   Wind,
   X,
 } from 'lucide-react';
 import { PackingAndRisksGrid } from '../components/trip/PackingAndRisksGrid';
+import { TripHeroCard } from '../components/trip/TripHeroCard';
+import { ACTIVITIES, TIME_WINDOWS, formatDatePill, scorePalette, type ActivityId, type TimeWindowId } from '../components/trip/tripPlannerConfig';
 import { RouteWeatherPanel } from '../components/RouteWeatherPanel';
 import { WeatherIcon } from '../components/WeatherIcon';
 import { isNativeMobile } from '../lib/platform';
@@ -44,89 +36,6 @@ import {
   formatWindDir,
 } from '../lib/units';
 import { useWeatherStore } from '../store/useWeatherStore';
-
-type ActivityId =
-  | 'city_walk'
-  | 'running_cycling'
-  | 'camping_hiking'
-  | 'photography'
-  | 'commute_drive'
-  | 'outdoor_dining';
-
-type TimeWindowId = 'daytime' | 'morning' | 'afternoon' | 'evening' | 'all_24h';
-
-const ACTIVITIES: {
-  id: ActivityId;
-  zh: string;
-  en: string;
-  icon: React.FC<{ className?: string }>;
-}[] = [
-  { id: 'city_walk', zh: '城市漫步/逛岛', en: 'City Walk', icon: Compass },
-  { id: 'running_cycling', zh: '跑步/骑行', en: 'Run & Cycle', icon: Bike },
-  { id: 'camping_hiking', zh: '露营/徒步', en: 'Camp & Hike', icon: Tent },
-  { id: 'photography', zh: '风光摄影', en: 'Photography', icon: Camera },
-  { id: 'commute_drive', zh: '通勤/驾车', en: 'Commute', icon: Car },
-  { id: 'outdoor_dining', zh: '户外休闲', en: 'Leisure & Park', icon: Coffee },
-];
-
-const TIME_WINDOWS: { id: TimeWindowId; zh: string; en: string }[] = [
-  { id: 'daytime', zh: '白天 08–22h', en: 'Daytime' },
-  { id: 'morning', zh: '上午 07–12h', en: 'Morning' },
-  { id: 'afternoon', zh: '下午 12–18h', en: 'Afternoon' },
-  { id: 'evening', zh: '晚间 18–23h', en: 'Evening' },
-  { id: 'all_24h', zh: '全天 24h', en: 'Full 24h' },
-];
-
-function scorePalette(score: number) {
-  if (score >= 80) {
-    return {
-      text: 'text-emerald-400',
-      bar: 'bg-emerald-400',
-      badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-      ring: 'border-emerald-400/50 bg-emerald-500/10',
-    };
-  }
-  if (score >= 64) {
-    return {
-      text: 'text-sky-400',
-      bar: 'bg-sky-400',
-      badge: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
-      ring: 'border-sky-400/50 bg-sky-500/10',
-    };
-  }
-  if (score >= 46) {
-    return {
-      text: 'text-amber-400',
-      bar: 'bg-amber-400',
-      badge: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
-      ring: 'border-amber-400/50 bg-amber-500/10',
-    };
-  }
-  return {
-    text: 'text-rose-400',
-    bar: 'bg-rose-400',
-    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
-    ring: 'border-rose-400/50 bg-rose-500/10',
-  };
-}
-
-function formatDatePill(dateStr: string, idx: number, lang: 'zh' | 'en'): { tag: string; short: string } {
-  const short = dateStr.length >= 10 ? dateStr.slice(5) : dateStr;
-  if (idx === 0) return { tag: lang === 'zh' ? '今天' : 'Today', short };
-  if (idx === 1) return { tag: lang === 'zh' ? '明天' : 'Tomorrow', short };
-  if (idx === 2) return { tag: lang === 'zh' ? '后天' : '+2 Days', short };
-
-  try {
-    const dt = new Date(`${dateStr}T12:00:00Z`);
-    const weekday = new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-US', {
-      weekday: 'short',
-      timeZone: 'UTC',
-    }).format(dt);
-    return { tag: weekday, short };
-  } catch {
-    return { tag: `+${idx}d`, short };
-  }
-}
 
 function packingIcon(category: string) {
   switch (category) {
@@ -644,136 +553,8 @@ export const TripPlannerView: React.FC = () => {
       {plan && (
         <div className={`space-y-5 transition-opacity duration-200 ${loading ? 'opacity-65' : 'opacity-100'}`}>
           {/* Hero Verdict & 4 Quantitative Sub-Scores */}
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 border border-slate-700/40">
-            {/* Left: Score Badge + Verdict + Best Window */}
-            <div className="lg:col-span-7 space-y-4">
-              <div className="flex flex-wrap items-center gap-4">
-                <div
-                  className={`w-24 h-24 rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 tabular-nums ${palette.ring}`}
-                >
-                  <span className={`text-3xl font-bold leading-none ${palette.text}`}>
-                    {Math.round(plan.overall_score)}
-                  </span>
-                  <span className="text-[11px] text-slate-400 mt-1">/ 100</span>
-                </div>
+          <TripHeroCard plan={plan} lang={lang} loading={loading} />
 
-                <div className="flex-1 min-w-[200px] space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`text-xs px-2.5 py-0.5 rounded-full border font-semibold ${palette.badge}`}>
-                      {lang === 'zh' ? plan.verdict_zh : plan.verdict_en}
-                    </span>
-                    <span className="text-xs text-slate-400 tabular-nums">
-                      {plan.target_date} · {plan.city.timezone}
-                    </span>
-                    {loading && <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" />}
-                  </div>
-
-                  <h3 className="text-lg sm:text-xl font-bold leading-snug">
-                    {lang === 'zh' ? plan.headline_zh : plan.headline_en}
-                  </h3>
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-sky-400" />
-                      {cityDisplayName(plan.city, lang)} ({Math.round(plan.city.elevation_m)}m)
-                    </span>
-                    {plan.sunrise_utc && (
-                      <span className="flex items-center gap-1">
-                        <Sunrise className="w-3.5 h-3.5 text-amber-400" />
-                        {formatLocalTime(plan.sunrise_utc, plan.city.timezone)}
-                      </span>
-                    )}
-                    {plan.sunset_utc && (
-                      <span className="flex items-center gap-1">
-                        <Sunset className="w-3.5 h-3.5 text-orange-400" />
-                        {formatLocalTime(plan.sunset_utc, plan.city.timezone)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {plan.best_window && (
-                <div className="rounded-2xl p-3.5 bg-sky-500/10 border border-sky-500/30 flex items-start gap-3">
-                  <Sparkles className="w-4 h-4 text-sky-400 mt-0.5 shrink-0" />
-                  <div className="text-xs space-y-1">
-                    <div className="font-semibold text-sky-300 flex items-center gap-2 flex-wrap">
-                      <span>{lang === 'zh' ? plan.best_window.title_zh : plan.best_window.title_en}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 tabular-nums">
-                        {plan.best_window.score.toFixed(0)}/100
-                      </span>
-                    </div>
-                    <p className="text-slate-300 leading-relaxed">
-                      {lang === 'zh' ? plan.best_window.reason_zh : plan.best_window.reason_en}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Right: 4 Quantitative Sub-Score Gauges */}
-            <div className="lg:col-span-5 flex flex-col justify-center space-y-3 bg-slate-950/30 rounded-2xl p-4 border border-slate-800/60">
-              <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-                <span>{lang === 'zh' ? '四维物理评分拆解' : '4-Factor Physical Score Breakdown'}</span>
-                <span className="text-[11px] text-slate-500">0 – 100</span>
-              </div>
-
-              {(
-                [
-                  {
-                    key: 'thermal',
-                    zh: '体感热舒适度 (36%)',
-                    en: 'Thermal Comfort (36%)',
-                    val: plan.sub_scores.thermal_comfort,
-                    icon: Thermometer,
-                  },
-                  {
-                    key: 'precip',
-                    zh: '降水与灾害安全 (34%)',
-                    en: 'Precip & Hazard Safety (34%)',
-                    val: plan.sub_scores.precip_safety,
-                    icon: Droplets,
-                  },
-                  {
-                    key: 'wind',
-                    zh: '风速与风寒舒适 (16%)',
-                    en: 'Wind Comfort (16%)',
-                    val: plan.sub_scores.wind_comfort,
-                    icon: Wind,
-                  },
-                  {
-                    key: 'certainty',
-                    zh: '多源预报确定性 (14%)',
-                    en: 'Ensemble Certainty (14%)',
-                    val: plan.sub_scores.forecast_certainty,
-                    icon: ShieldCheck,
-                  },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const sp = scorePalette(item.val);
-                return (
-                  <div key={item.key} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1.5 text-slate-300">
-                        <Icon className={`w-3.5 h-3.5 ${sp.text}`} />
-                        {lang === 'zh' ? item.zh : item.en}
-                      </span>
-                      <span className={`font-semibold tabular-nums ${sp.text}`}>{item.val.toFixed(0)}</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-800/90 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${sp.bar}`}
-                        style={{ width: `${Math.min(100, Math.max(4, item.val))}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 3-Period Breakdown: Morning / Afternoon / Evening */}
           {plan.periods.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {plan.periods.map((p) => {

@@ -38,6 +38,14 @@ struct TrayMenuHandles {
     summary: MenuItem<tauri::Wry>,
     details: MenuItem<tauri::Wry>,
     alert_line: MenuItem<tauri::Wry>,
+    show_item: MenuItem<tauri::Wry>,
+    pro_item: MenuItem<tauri::Wry>,
+    next_city_item: MenuItem<tauri::Wry>,
+    mini_item: MenuItem<tauri::Wry>,
+    refresh_item: MenuItem<tauri::Wry>,
+    autostart_item: CheckMenuItem<tauri::Wry>,
+    keep_item: CheckMenuItem<tauri::Wry>,
+    quit_item: MenuItem<tauri::Wry>,
     mini_mode: Mutex<bool>,
     keep_in_tray: Mutex<bool>,
     active_city_id: Mutex<Option<String>>,
@@ -175,6 +183,33 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
                 "No active severe alerts".to_string()
             };
             let _ = handles.alert_line.set_text(alert_text);
+
+            // Sync all menu labels with active runtime language (zh / en)
+            if lang == "zh" {
+                #[cfg(target_os = "macos")]
+                let _ = handles.show_item.set_text("显示 / 隐藏 AetherCast (⌘⇧W)");
+                #[cfg(not(target_os = "macos"))]
+                let _ = handles.show_item.set_text("显示 / 隐藏 AetherCast (Ctrl+Shift+W)");
+                let _ = handles.pro_item.set_text("打开专业大气实验室 (Pro Lab)");
+                let _ = handles.next_city_item.set_text("切换到下一个关注城市");
+                let _ = handles.mini_item.set_text("切换迷你挂件模式 (420×720)");
+                let _ = handles.refresh_item.set_text("立即刷新预报");
+                let _ = handles.autostart_item.set_text("开机自启动");
+                let _ = handles.keep_item.set_text("关闭窗口时驻留菜单栏");
+                let _ = handles.quit_item.set_text("退出 AetherCast");
+            } else {
+                #[cfg(target_os = "macos")]
+                let _ = handles.show_item.set_text("Show / Hide AetherCast (⌘⇧W)");
+                #[cfg(not(target_os = "macos"))]
+                let _ = handles.show_item.set_text("Show / Hide AetherCast (Ctrl+Shift+W)");
+                let _ = handles.pro_item.set_text("Open Pro Atmospheric Lab");
+                let _ = handles.next_city_item.set_text("Next Pinned City");
+                let _ = handles.mini_item.set_text("Toggle Mini Widget (420×720)");
+                let _ = handles.refresh_item.set_text("Refresh Forecast Now");
+                let _ = handles.autostart_item.set_text("Launch at Login");
+                let _ = handles.keep_item.set_text("Keep in Menu Bar on Close");
+                let _ = handles.quit_item.set_text("Quit AetherCast");
+            }
         }
     }
 }
@@ -550,6 +585,14 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
         summary: summary_item,
         details: details_item,
         alert_line: alert_item,
+        show_item: show_item.clone(),
+        pro_item: pro_item.clone(),
+        next_city_item: next_city_item.clone(),
+        mini_item: mini_item.clone(),
+        refresh_item: refresh_item.clone(),
+        autostart_item: autostart_item.clone(),
+        keep_item: keep_item.clone(),
+        quit_item: quit_item.clone(),
         mini_mode: Mutex::new(false),
         keep_in_tray: Mutex::new(true),
         active_city_id: Mutex::new(None),

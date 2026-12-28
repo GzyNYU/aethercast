@@ -778,10 +778,10 @@ mod tests {
             station_name: Some("Test Airport".into()),
             observed_at_utc: chrono::Utc::now().timestamp() - 600,
             temp_c: Some(8.5),
-            dew_point_c: Some(2.0),
-            wind_speed_ms: Some(3.0),
+            dew_point_c: Some(2.5),
+            wind_speed_ms: Some(7.0),
             wind_dir_deg: Some(180.0),
-            altimeter_hpa: Some(1013.0),
+            altimeter_hpa: Some(1020.0),
             raw_ob: None,
             lat: Some(city.lat + 0.03),
             lon: Some(city.lon + 0.03),
@@ -790,6 +790,8 @@ mod tests {
             flight_category: Some("VFR".into()),
             visibility_m: Some(16_093.0),
         };
+        let orig_wind_t0 = fusion.hourly[0].wind_speed_ms;
+        let orig_press_t0 = fusion.hourly[0].pressure_hpa;
         let meta = crate::fusion::apply_metar_nowcast_assimilation(
             &city,
             &metar,
@@ -799,13 +801,23 @@ mod tests {
         .expect("assimilation should apply for close, fresh METAR");
         assert!(meta.applied);
         assert!(meta.applied_t0_delta_c > 2.0);
+        assert!(meta.applied_dew_point_delta_c.is_some());
+        assert!(meta.applied_wind_delta_ms.unwrap() > 1.5);
+        assert!(meta.applied_pressure_delta_hpa.unwrap() > 3.0);
         assert!((fusion.hourly[0].temp_c - 8.5).abs() < (orig_t0 - 8.5).abs() - 2.0);
+        assert!((fusion.hourly[0].wind_speed_ms - 7.0).abs() < (orig_wind_t0 - 7.0).abs());
+        assert!((fusion.hourly[0].pressure_hpa - 1020.0).abs() < (orig_press_t0 - 1020.0).abs());
         assert!((fusion.hourly[9].temp_c - orig_t9).abs() < 1e-9);
+        assert!((fusion.hourly[9].wind_speed_ms - 3.0).abs() < 1e-9);
+        assert!((fusion.hourly[9].pressure_hpa - 1013.0).abs() < 1e-9);
         for pt in &fusion.hourly {
             assert!(pt.temp_p10 <= pt.temp_p25 + 1e-6);
             assert!(pt.temp_p25 <= pt.temp_c + 1e-6);
             assert!(pt.temp_c <= pt.temp_p75 + 1e-6);
             assert!(pt.temp_p75 <= pt.temp_p90 + 1e-6);
+            assert!(pt.dew_point_c <= pt.temp_c + 1e-6);
+            assert!((5.0..=100.0).contains(&pt.humidity_pct));
+            assert!((870.0..=1085.0).contains(&pt.pressure_hpa));
         }
     }
 }

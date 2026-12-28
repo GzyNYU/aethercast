@@ -74,6 +74,13 @@ fn tools_schema() -> Value {
             {
                 "name": "get_weather_forecast",
                 "description": "Fetch AetherCast 7-source fused forecast (6 NWP + ECMWF AIFS AI + MET Norway) plus 51-member ECMWF IFS ensemble spread and WBGT heat-stress index for any global location.",
+                "annotations": {
+                    "title": "Get Fused Weather Forecast",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
                 "_meta": {
                     "ui": { "resourceUri": UI_CARD_URI },
                     "ui/resourceUri": UI_CARD_URI
@@ -90,6 +97,13 @@ fn tools_schema() -> Value {
             {
                 "name": "run_model_backtest",
                 "description": "Run strictly causal ERA5 backtesting comparing v2 Huber+harmonic fusion, v1 median baseline, ECMWF AIFS (AI), and physical NWP models, including Day 1-5 lead-time skill decay curves.",
+                "annotations": {
+                    "title": "Run ERA5 Model Backtest",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
                 "_meta": {
                     "ui": { "resourceUri": UI_CARD_URI },
                     "ui/resourceUri": UI_CARD_URI
@@ -106,6 +120,13 @@ fn tools_schema() -> Value {
             {
                 "name": "plan_trip_weather",
                 "description": "Deterministic zero-hallucination trip & activity weather scoring (0-100) with best time windows, risk flags, and packing checklist.",
+                "annotations": {
+                    "title": "Plan Trip Weather",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -128,6 +149,13 @@ fn tools_schema() -> Value {
             {
                 "name": "get_route_weather",
                 "description": "Evaluate corridor weather hazards along a driving or cycling route (OSRM geometry + 6 ETA-aligned Open-Meteo waypoints).",
+                "annotations": {
+                    "title": "Get Route Corridor Weather",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
                 "_meta": {
                     "ui": { "resourceUri": UI_CARD_URI },
                     "ui/resourceUri": UI_CARD_URI
@@ -146,6 +174,13 @@ fn tools_schema() -> Value {
             {
                 "name": "get_pro_atmosphere",
                 "description": "Vertical atmospheric sounding (1000-300 hPa), 0C freezing level, LCL cloud base, CAPE, aviation flight category (VFR/MVFR/IFR/LIFR), stargazing score, NOAA SWPC aurora Kp & marine swell/waves.",
+                "annotations": {
+                    "title": "Get Pro Atmospheric Sounding & Aurora",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -157,6 +192,13 @@ fn tools_schema() -> Value {
             {
                 "name": "find_best_weather_window",
                 "description": "Scan up to 7 days of multi-model consensus forecasts to rank the top 3 optimal non-overlapping outdoor weather windows for hiking, cycling, running, stargazing, photography, sailing, drone_flight, or outdoor_dining.",
+                "annotations": {
+                    "title": "Find Best Outdoor Weather Windows",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
                 "_meta": {
                     "ui": { "resourceUri": UI_CARD_URI },
                     "ui/resourceUri": UI_CARD_URI
@@ -602,6 +644,10 @@ mod tests {
         assert_eq!(tools.len(), 6);
         assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], UI_CARD_URI);
         assert!(tools.iter().any(|t| t["name"] == "find_best_weather_window"));
+        for tool in tools {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true);
+            assert_eq!(tool["annotations"]["destructiveHint"], false);
+        }
 
         let rlist = handle_request(&engine, &json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" }))
             .await

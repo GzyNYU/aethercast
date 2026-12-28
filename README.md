@@ -59,6 +59,11 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 - **Lead-Time Tilt**: Day 1 favors high-resolution NWP (`ICON`/`IFS`/`MET`); Day 2–5 smoothly ramps toward `ECMWF AIFS (AI)` (Day 5: **`1.366°C`** vs IFS `1.625°C`).
 - **Calibrated P10–P90 CQR Bands**: Every climate zone sits in **`76.4%–88.9%`** empirical coverage (avg `84.1%`).
 
+<p align="center">
+  <img src="docs/assets/metar-benchmark.svg" alt="Live Out-of-Sample Airport METAR Verification Leaderboard" width="95%" /><br/>
+  <sub>Auto-generated every 6 hours from real airport METAR thermometers by <code>.github/workflows/verify-metar.yml</code></sub>
+</p>
+
 ---
 
 ## What's New in v5.1
@@ -131,6 +136,7 @@ docker run -d -p 8787:8787 \
   -v aethercast_data:/data \
   ghcr.io/gzynyu/aethercast:latest
 ```
+Includes a zero-CDN interactive API explorer at `/api/docs`, OpenAPI `3.1.0` schema at `/api/openapi.json`, and JSON backup/restore via `GET /api/config/export` & `POST /api/config/import`.
 
 ### CLI & Active Weather Sentinel
 ```bash

@@ -85,15 +85,47 @@ export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
         </span>
       </div>
       {isAssimilated && assimilation && (
-        <div className="mt-1.5 flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-emerald-500/12 border border-emerald-400/25 text-[10px] text-emerald-300 tabular-nums">
-          <span className="flex items-center gap-1 font-medium">
-            <Sparkles className="w-3 h-3" />
-            {lang === 'zh' ? '实况同化修正' : 'Nowcast Assimilated'}{' '}
-            {formatTempDelta(assimilation.applied_t0_delta_c, unit, 1)}
-          </span>
-          <span className="text-emerald-200/75">
-            τ={assimilation.decay_tau_hours.toFixed(1)}h · {assimilation.distance_km.toFixed(0)}km
-          </span>
+        <div className="mt-1.5 space-y-1">
+          <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-emerald-500/12 border border-emerald-400/25 text-[10px] text-emerald-300 tabular-nums">
+            <span className="flex items-center gap-1 font-medium">
+              <Sparkles className="w-3 h-3" />
+              {lang === 'zh' ? '实况同化修正' : 'Nowcast Assimilated'}{' '}
+              {formatTempDelta(assimilation.applied_t0_delta_c, unit, 1)}
+            </span>
+            <span className="text-emerald-200/75">
+              τ={assimilation.decay_tau_hours.toFixed(1)}h · {assimilation.distance_km.toFixed(0)}km
+            </span>
+          </div>
+          {((assimilation.applied_dew_point_delta_c != null &&
+            Math.abs(assimilation.applied_dew_point_delta_c) >= 0.1) ||
+            (assimilation.applied_wind_delta_ms != null &&
+              Math.abs(assimilation.applied_wind_delta_ms) >= 0.1) ||
+            (assimilation.applied_pressure_delta_hpa != null &&
+              Math.abs(assimilation.applied_pressure_delta_hpa) >= 0.1)) && (
+            <div className="flex flex-wrap gap-1 text-[9px] tabular-nums">
+              {assimilation.applied_dew_point_delta_c != null &&
+                Math.abs(assimilation.applied_dew_point_delta_c) >= 0.1 && (
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/12 border border-cyan-400/25 text-cyan-300">
+                    Td {assimilation.applied_dew_point_delta_c >= 0 ? '+' : ''}
+                    {formatTempDelta(assimilation.applied_dew_point_delta_c, unit, 1)}
+                  </span>
+                )}
+              {assimilation.applied_wind_delta_ms != null &&
+                Math.abs(assimilation.applied_wind_delta_ms) >= 0.1 && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/12 border border-sky-400/25 text-sky-300">
+                    Wind {assimilation.applied_wind_delta_ms >= 0 ? '+' : ''}
+                    {assimilation.applied_wind_delta_ms.toFixed(1)} m/s
+                  </span>
+                )}
+              {assimilation.applied_pressure_delta_hpa != null &&
+                Math.abs(assimilation.applied_pressure_delta_hpa) >= 0.1 && (
+                  <span className="px-1.5 py-0.5 rounded bg-violet-500/12 border border-violet-400/25 text-violet-300">
+                    P {assimilation.applied_pressure_delta_hpa >= 0 ? '+' : ''}
+                    {assimilation.applied_pressure_delta_hpa.toFixed(1)} hPa
+                  </span>
+                )}
+            </div>
+          )}
         </div>
       )}
       {modelRows.length > 1 && (

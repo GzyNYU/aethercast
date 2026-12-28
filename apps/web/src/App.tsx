@@ -1,13 +1,14 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { ChevronDown, Languages, Loader2, MapPin, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { ChevronDown, HelpCircle, Languages, Loader2, MapPin, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { CitySearchModal } from './components/CitySearchModal';
 import { MobileCitiesSheet } from './components/MobileCitiesSheet';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { Sidebar } from './components/Sidebar';
 import { SourceAuditDrawer } from './components/SourceAuditDrawer';
 import { usePullToRefresh } from './lib/gestures';
 import { isDemoMode } from './lib/demoTransport';
 import { isMacDesktopShell, isMacOS, isTouchDevice } from './lib/platform';
-import type { UnitSystem } from './lib/types';
+import type { ActiveView, UnitSystem } from './lib/types';
 import { cityDisplayName } from './lib/units';
 import { useWeatherStore } from './store/useWeatherStore';
 import { CockpitView } from './views/CockpitView';
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
     selectedAuditHour,
     init,
     refreshActiveCity,
+    setActiveView,
     setUnit,
     setLang,
     toggleTheme,
@@ -49,6 +51,7 @@ export const App: React.FC = () => {
   } = useWeatherStore();
 
   const [citiesSheetOpen, setCitiesSheetOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [demoBannerOpen, setDemoBannerOpen] = useState(() => isDemoMode());
 
   useEffect(() => {
@@ -70,20 +73,56 @@ export const App: React.FC = () => {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  // Global Cmd/Ctrl + K shortcut for instant city search & Esc close
+  // Global keyboard shortcuts: Cmd/Ctrl+K, 1-7 view switch, R refresh, ? shortcuts modal, Esc close
   useEffect(() => {
+    const viewOrder: ActiveView[] = [
+      'cockpit',
+      'map',
+      'compare',
+      'backtest',
+      'planner',
+      'pro',
+      'telemetry',
+    ];
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen(true);
-      } else if (e.key === 'Escape') {
+        return;
+      }
+      if (e.key === 'Escape') {
         setSearchOpen(false);
         setSelectedAuditHour(null);
+        setShortcutsOpen(false);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target != null &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        refreshActiveCity();
+      } else if (e.key >= '1' && e.key <= '7') {
+        const idx = Number(e.key) - 1;
+        const view = viewOrder[idx];
+        if (view) {
+          e.preventDefault();
+          setActiveView(view);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setSearchOpen, setSelectedAuditHour]);
+  }, [setSearchOpen, setSelectedAuditHour, setActiveView, refreshActiveCity]);
 
   const skyClass = (() => {
     if (theme === 'light') return 'sky-light light-mode text-slate-900';
@@ -237,6 +276,17 @@ export const App: React.FC = () => {
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+
+            <button
+              onClick={() => setShortcutsOpen(true)}
+              title={lang === 'zh' ? '键盘快捷键 (?)' : 'Keyboard shortcuts (?)'}
+              aria-label="Keyboard shortcuts"
+              className={`hidden sm:flex p-2 rounded-xl border cursor-pointer ${
+                isLight ? 'bg-white/80 border-slate-300 text-slate-500 hover:border-sky-400' : 'bg-slate-900/60 border-slate-700/70 text-slate-400 hover:border-sky-400/50'
+              }`}
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
           </div>
         </header>
 
@@ -313,6 +363,7 @@ export const App: React.FC = () => {
       </div>
 
       <CitySearchModal />
+      <ShortcutsModal open={shortcutsOpen} lang={lang} onClose={() => setShortcutsOpen(false)} />
       <MobileCitiesSheet open={citiesSheetOpen} onClose={() => setCitiesSheetOpen(false)} />
       <SourceAuditDrawer
         hour={selectedAuditHour}

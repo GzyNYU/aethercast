@@ -79,8 +79,24 @@ export const useWeatherStore = create<WeatherStore>()(
           if (resolvedId) {
             await get().selectCity(resolvedId, false);
           }
-          await transport.subscribeTrayRefresh(() => {
-            get().refreshActiveCity();
+          await transport.subscribeTrayEvents({
+            onRefresh: () => {
+              get().refreshActiveCity();
+            },
+            onNavigate: (view) => {
+              if (validViews.includes(view)) {
+                get().setActiveView(view);
+              }
+            },
+            onSelectCity: (cityId) => {
+              get().selectCity(cityId, false);
+            },
+            onReportUpdated: (updated) => {
+              set((s) => ({
+                reportCache: { ...s.reportCache, [updated.city.id]: updated },
+                report: s.activeCityId === updated.city.id ? updated : s.report,
+              }));
+            },
           });
         } catch (e) {
           set({ error: e instanceof Error ? e.message : String(e) });

@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { demoTransport, isDemoMode } from './demoTransport';
 import { isTauri } from './platform';
 import type {
+  ActiveView,
   BacktestReport,
   City,
   CustomAlertRule,
@@ -371,6 +372,43 @@ export const transport = {
   async subscribeTrayRefresh(cb: () => void): Promise<() => void> {
     if (!isDesktopRuntime()) return () => {};
     return listen('tray-refresh-requested', () => cb());
+  },
+
+  async subscribeTrayEvents(handlers: {
+    onRefresh?: () => void;
+    onNavigate?: (view: ActiveView) => void;
+    onSelectCity?: (cityId: string) => void;
+    onReportUpdated?: (report: FusedWeatherReport) => void;
+  }): Promise<() => void> {
+    if (!isDesktopRuntime()) return () => {};
+    const unlisteners: Array<() => void> = [];
+    if (handlers.onRefresh) {
+      unlisteners.push(await listen('tray-refresh-requested', () => handlers.onRefresh?.()));
+    }
+    if (handlers.onNavigate) {
+      unlisteners.push(
+        await listen<ActiveView>('tray-navigate', (e) => {
+          if (e.payload) handlers.onNavigate?.(e.payload);
+        })
+      );
+    }
+    if (handlers.onSelectCity) {
+      unlisteners.push(
+        await listen<string>('tray-select-city', (e) => {
+          if (e.payload) handlers.onSelectCity?.(e.payload);
+        })
+      );
+    }
+    if (handlers.onReportUpdated) {
+      unlisteners.push(
+        await listen<FusedWeatherReport>('tray-report-updated', (e) => {
+          if (e.payload) handlers.onReportUpdated?.(e.payload);
+        })
+      );
+    }
+    return () => {
+      for (const fn of unlisteners) fn();
+    };
   },
 
   async checkForUpdate(): Promise<UpdateCheckResult> {

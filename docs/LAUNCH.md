@@ -2,7 +2,18 @@
 
 Ready-to-publish drafts referencing verified **v5.0.0** benchmark, live METAR assimilation, and **independent `+6h` out-of-sample airport METAR verification** results from [`docs/BENCHMARKS.md`](BENCHMARKS.md).
 
+## Quick One-Click Submit Links
+
+- **GitHub Social Preview Settings** (upload `docs/assets/social-preview.png`): [Open Settings](https://github.com/GzyNYU/aethercast/settings)
+- **Show HN**: [Submit Pre-filled](https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2FGzyNYU%2Faethercast&t=Show%20HN%3A%20AetherCast%20%E2%80%93%20Open-source%20Rust%2FWASM%20weather%20fusion%20with%20Home%20Assistant%2C%20E-Ink%20%26%20MCP%20App)
+- **Reddit `r/selfhosted`**: [Submit Pre-filled](https://www.reddit.com/r/selfhosted/submit?title=AetherCast%20v5.0%20%E2%80%93%20Self-hosted%20zero-key%20weather%20fusion%20with%20Home%20Assistant%20MQTT%2C%20E-Ink%20SVG%20cards%2C%20Prometheus%20%26%20MCP%20App)
+- **Reddit `r/homeassistant`**: [Submit Pre-filled](https://www.reddit.com/r/homeassistant/submit?title=AetherCast%20v5.0%20%E2%80%93%20Open-source%20multi-model%20weather%20fusion%20with%20MQTT%20Auto-Discovery%20%26%20800x480%20E-Ink%20SVG%20cards)
+- **Reddit `r/rust`**: [Submit Pre-filled](https://www.reddit.com/r/rust/submit?title=AetherCast%20v5.0%3A%20Sharing%20one%20Rust%20meteorological%20math%20crate%20across%20Desktop%2C%20Axum%2FMQTT%2FSVG%2C%20CLI%2C%20MCP%20App%20%26%2052KB%20WASM)
+- **X / Twitter**: [Post Pre-filled](https://twitter.com/intent/tweet?text=Shipped%20AetherCast%20v5.0%20%E2%80%94%20open-source%20(MIT)%20Rust%2FWASM%20weather%20fusion.%0A%E2%80%A2%200.518%C2%B0C%20MAE%20vs%20ERA5%20(-16.2%25%20vs%20ECMWF%20IFS)%0A%E2%80%A2%20METAR%20assimilation%3A%201.61%C2%B0C%20%E2%86%92%200.67%C2%B0C%20(-58%25)%0A%E2%80%A2%20Home%20Assistant%20MQTT%20%2B%20E-Ink%20SVG%20%2B%20Official%20MCP%20App%0Ahttps%3A%2F%2Fgithub.com%2FGzyNYU%2Faethercast)
+- **One-Command Launcher (macOS)**: `bash scripts/open-launch-pack.sh`
+
 Attach screenshots from [`docs/assets/`](assets/):
+- `social-preview.png` — 1280×640 v5.0 benchmark & feature card
 - `cockpit-metar.png` — Cockpit + METAR Truth + 51-member ENS
 - `webgl-upper-air.png` — 850 hPa upper-air contours & WebGL wind
 - `mcp-app-card.png` — Interactive SEP-1865 MCP App card
@@ -32,7 +43,7 @@ Attach screenshots from [`docs/assets/`](assets/):
 >
 > Try zero-install:
 > - Live PWA Web App (Rust/WASM in browser): https://gzynyu.github.io/aethercast/demo/
-> - Official MCP Registry: `io.github.GzyNYU/aethercast` · `npx -y aethercast-mcp` (SHA-256 verified)
+> - Official MCP Registry: `io.github.GzyNYU/aethercast` · [Glama listing](https://glama.ai/mcp/servers/GzyNYU/aethercast) · `npx -y aethercast-mcp` (SHA-256 verified)
 > - Docker: `ghcr.io/gzynyu/aethercast:latest` (`amd64` + `arm64`)
 > - Repo & Benchmarks: https://github.com/GzyNYU/aethercast
 
@@ -75,7 +86,25 @@ Live PWA: https://gzynyu.github.io/aethercast/demo/
 • Pro Atmospheric Workbench: 1000–300 hPa sounding, 0°C freezing level, VFR/IFR, stargazing & Marine swell
 
 3/ Live everywhere:
-• Official MCP Registry (`npx -y aethercast-mcp`, interactive UI card)
+• Official MCP Registry (`io.github.GzyNYU/aethercast`, `npx -y aethercast-mcp`, [Glama](https://glama.ai/mcp/servers/GzyNYU/aethercast))
 • macOS / Windows / Linux + signed Android APK (F-Droid & Obtainium ready) + iOS WidgetKit Lock Screen gauge
 • Multi-arch Docker (`ghcr.io/gzynyu/aethercast`)
 GitHub: https://github.com/GzyNYU/aethercast
+
+---
+
+## 5. F-Droid GitLab Merge Request Snippet
+
+1. Fork `https://gitlab.com/fdroid/fdroiddata` and create branch `add-aethercast`.
+2. Copy [`packaging/fdroid/com.aethercast.weathervisualizer.yml`](../packaging/fdroid/com.aethercast.weathervisualizer.yml) to `metadata/com.aethercast.weathervisualizer.yml`.
+3. Validate locally with `fdroid lint com.aethercast.weathervisualizer && fdroid readmeta`.
+4. Commit & open an MR titled: `New App: AetherCast (com.aethercast.weathervisualizer)` citing MIT license, `fastlane/metadata/android/en-US/`, and reproducible `v5.0.0` tag build (`versionCode: 50000`).
+
+---
+
+## 6. Deferred Awesome-List Eligibility Tracker
+
+- `awesome-mcp-servers`: Submitted in [punkpeye/awesome-mcp-servers#25220](https://github.com/punkpeye/awesome-mcp-servers/pull/25220).
+- `awesome-selfhosted/awesome-selfhosted-data`: Deferred — policy forbids AI-submitted PRs and requires first release **> 4 months** old.
+- `frenck/awesome-home-assistant`: Deferred — requires repository age **≥ 6 months**.
+- `rust-unofficial/awesome-rust`: Deferred — requires **> 50 GitHub stars** or **> 2,000 crates.io downloads**.

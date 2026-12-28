@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use tauri::LogicalSize;
 #[cfg(desktop)]
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -35,7 +35,12 @@ pub struct UpdateCheckResponse {
 struct TrayMenuHandles {
     summary: MenuItem<tauri::Wry>,
     details: MenuItem<tauri::Wry>,
+    alert_line: MenuItem<tauri::Wry>,
     mini_mode: Mutex<bool>,
+    keep_in_tray: Mutex<bool>,
+    active_city_id: Mutex<Option<String>>,
+    unit: Mutex<String>,
+    lang: Mutex<String>,
 }
 
 #[cfg(desktop)]
@@ -47,8 +52,34 @@ fn format_tray_temp(temp_c: f64, unit: &str) -> String {
     }
 }
 
+fn write_widget_snapshot(app: &AppHandle, report: &FusedWeatherReport) {
+    // Persist compact snapshot for iOS WidgetKit extension / external desktop gadgets
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let _ = std::fs::create_dir_all(&data_dir);
+        let snap = serde_json::json!({
+            "cityName": report.city.name,
+            "tempC": report.current.temp_c,
+            "p10C": report.current.temp_p10,
+            "p90C": report.current.temp_p90,
+            "condition": report.current.condition.label_en,
+            "consensusPct": report.current.consensus_score.round() as i32,
+            "precipProbPct": report.current.precip_prob_pct.round() as i32,
+            "wbgtC": report.current.wbgt_c,
+            "metarDeltaC": report.nowcast_assimilation.as_ref().filter(|a| a.applied).map(|a| a.applied_t0_delta_c),
+            "updatedAtEpoch": report.fetched_at_utc,
+        });
+        let _ = std::fs::write(data_dir.join("widget_snapshot.json"), snap.to_string());
+    }
+}
+
 #[cfg(desktop)]
 fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, lang: &str) {
+    if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+        *handles.active_city_id.lock().unwrap() = Some(report.city.id.clone());
+        *handles.unit.lock().unwrap() = unit.to_string();
+        *handles.lang.lock().unwrap() = lang.to_string();
+    }
+
     if let Some(tray) = app.tray_by_id("aethercast-tray") {
         let city_label = if lang == "zh" {
             report.city.local_name.as_deref().unwrap_or(&report.city.name)
@@ -56,7 +87,12 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
             &report.city.name
         };
         let t_str = format_tray_temp(report.current.temp_c, unit);
-        let title = format!("{} {}", city_label, t_str);
+        let has_alert = !report.alerts.is_empty() || !report.custom_alerts.is_empty();
+        let title = if has_alert {
+            format!("{} {} ⚠️", city_label, t_str)
+        } else {
+            format!("{} {}", city_label, t_str)
+        };
         let _ = tray.set_title(Some(&title));
 
         let tooltip = if lang == "zh" {
@@ -84,10 +120,35 @@ fn update_tray_label(app: &AppHandle, report: &FusedWeatherReport, unit: &str, l
             ));
             let p10 = format_tray_temp(report.current.temp_p10, unit);
             let p90 = format_tray_temp(report.current.temp_p90, unit);
-            let _ = handles.details.set_text(format!(
-                "P10–90 {}~{} · {:.1}mm/h · {:.1}m/s",
-                p10, p90, report.current.precip_mm, report.current.wind_speed_ms
-            ));
+            let details_text = if let Some(assim) = report.nowcast_assimilation.as_ref().filter(|a| a.applied) {
+                format!(
+                    "P10–90 {}~{} · METAR {} Δ{:+.1}°C · {:.1}m/s",
+                    p10, p90, assim.station_icao, assim.applied_t0_delta_c, report.current.wind_speed_ms
+                )
+            } else if let Some(metar) = report.metar_observation.as_ref() {
+                format!(
+                    "P10–90 {}~{} · METAR {} · {:.1}m/s",
+                    p10, p90, metar.icao_id, report.current.wind_speed_ms
+                )
+            } else {
+                format!(
+                    "P10–90 {}~{} · {:.1}mm/h · {:.1}m/s",
+                    p10, p90, report.current.precip_mm, report.current.wind_speed_ms
+                )
+            };
+            let _ = handles.details.set_text(details_text);
+
+            let alert_text = if let Some(alert) = report.alerts.first() {
+                format!("⚠️ {}", alert.headline)
+            } else if let Some(ca) = report.custom_alerts.first() {
+                let msg = if lang == "zh" { &ca.message_zh } else { &ca.message_en };
+                format!("⚠️ {}", msg)
+            } else if lang == "zh" {
+                "当前无生效气象预警".to_string()
+            } else {
+                "No active severe alerts".to_string()
+            };
+            let _ = handles.alert_line.set_text(alert_text);
         }
     }
 }
@@ -174,23 +235,7 @@ async fn fetch_city_weather(
     #[cfg(mobile)]
     let _ = &unit;
 
-    // Persist compact snapshot for iOS WidgetKit extension / external desktop gadgets
-    if let Ok(data_dir) = app.path().app_data_dir() {
-        let _ = std::fs::create_dir_all(&data_dir);
-        let snap = serde_json::json!({
-            "cityName": report.city.name,
-            "tempC": report.current.temp_c,
-            "p10C": report.current.temp_p10,
-            "p90C": report.current.temp_p90,
-            "condition": report.current.condition.label_en,
-            "consensusPct": report.current.consensus_score.round() as i32,
-            "precipProbPct": report.current.precip_prob_pct.round() as i32,
-            "wbgtC": report.current.wbgt_c,
-            "metarDeltaC": report.nowcast_assimilation.as_ref().filter(|a| a.applied).map(|a| a.applied_t0_delta_c),
-            "updatedAtEpoch": report.fetched_at_utc,
-        });
-        let _ = std::fs::write(data_dir.join("widget_snapshot.json"), snap.to_string());
-    }
+    write_widget_snapshot(&app, &report);
 
     if let Some(alert) = report.alerts.first() {
         let _ = show_notification_checked(
@@ -442,25 +487,49 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
     let _ = app.global_shortcut().register(summon_shortcut);
 
     let summary_item = MenuItem::with_id(app, "summary", "AetherCast · Loading forecast...", false, None::<&str>)?;
-    let details_item = MenuItem::with_id(app, "details", "7 zero-key sources (incl. AI)", false, None::<&str>)?;
+    let details_item = MenuItem::with_id(app, "details", "10+ zero-key NWP & AI sources", false, None::<&str>)?;
+    let alert_item = MenuItem::with_id(app, "alert_line", "Checking active alerts...", false, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
     let show_item = MenuItem::with_id(app, "show", show_label, true, None::<&str>)?;
+    let pro_item = MenuItem::with_id(app, "open_pro", "Open Pro Atmospheric Lab", true, None::<&str>)?;
+    let next_city_item = MenuItem::with_id(app, "next_city", "Next Pinned City", true, None::<&str>)?;
     let mini_item = MenuItem::with_id(app, "mini_mode", "Toggle Mini Widget (420×720)", true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", "Refresh Forecast Now", true, None::<&str>)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let keep_item = CheckMenuItem::with_id(app, "keep_in_tray", "Keep in Menu Bar on Close", true, true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit AetherCast", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&summary_item, &details_item, &show_item, &mini_item, &refresh_item, &quit_item],
+        &[
+            &summary_item,
+            &details_item,
+            &alert_item,
+            &sep1,
+            &show_item,
+            &pro_item,
+            &next_city_item,
+            &mini_item,
+            &refresh_item,
+            &sep2,
+            &keep_item,
+            &quit_item,
+        ],
     )?;
 
     app.manage(TrayMenuHandles {
         summary: summary_item,
         details: details_item,
+        alert_line: alert_item,
         mini_mode: Mutex::new(false),
+        keep_in_tray: Mutex::new(true),
+        active_city_id: Mutex::new(None),
+        unit: Mutex::new("metric".to_string()),
+        lang: Mutex::new("zh".to_string()),
     });
 
     let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
         .menu(&menu)
-        .tooltip("AetherCast · Weather Visualizer v3.0")
+        .tooltip("AetherCast · Weather Visualizer v5.0")
         .title("AetherCast")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
@@ -469,6 +538,52 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
+            }
+            "open_pro" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+                let _ = app.emit("tray-navigate", "pro");
+            }
+            "next_city" => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let Some(engine) = app_clone.try_state::<EngineState>() else {
+                        return;
+                    };
+                    let Ok(cities) = engine.list_cities() else {
+                        return;
+                    };
+                    if cities.is_empty() {
+                        return;
+                    }
+                    let (current_id, unit, lang) = app_clone
+                        .try_state::<TrayMenuHandles>()
+                        .map(|h| {
+                            (
+                                h.active_city_id.lock().unwrap().clone(),
+                                h.unit.lock().unwrap().clone(),
+                                h.lang.lock().unwrap().clone(),
+                            )
+                        })
+                        .unwrap_or((None, "metric".to_string(), "zh".to_string()));
+                    let next_idx = current_id
+                        .as_deref()
+                        .and_then(|id| cities.iter().position(|c| c.id == id))
+                        .map(|i| (i + 1) % cities.len())
+                        .unwrap_or(0);
+                    let next_city = cities[next_idx].clone();
+                    if let Ok(report) = engine
+                        .fetch_fused_weather(&next_city, 7, false, None::<fn(FusedWeatherReport)>)
+                        .await
+                    {
+                        update_tray_label(&app_clone, &report, &unit, &lang);
+                        write_widget_snapshot(&app_clone, &report);
+                    }
+                    let _ = app_clone.emit("tray-select-city", &next_city.id);
+                });
             }
             "mini_mode" => {
                 if let (Some(w), Some(handles)) = (
@@ -494,6 +609,12 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
             }
             "refresh" => {
                 let _ = app.emit("tray-refresh-requested", ());
+            }
+            "keep_in_tray" => {
+                if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+                    let mut keep = handles.keep_in_tray.lock().unwrap();
+                    *keep = !*keep;
+                }
             }
             "quit" => {
                 app.exit(0);
@@ -521,21 +642,72 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
     }
     let _tray = tray_builder.build(app)?;
 
-    // Background 30-minute silent custom alert patrol & tray refresher
+    // Startup tray hydration (3s delay) + 15-minute background refresh & custom alert patrol
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1800));
-        interval.tick().await; // skip immediate tick at launch
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let resolve_target = |h: &AppHandle, eng: &WeatherEngine| {
+            let (city_id, unit, lang) = h
+                .try_state::<TrayMenuHandles>()
+                .map(|st| {
+                    (
+                        st.active_city_id.lock().unwrap().clone(),
+                        st.unit.lock().unwrap().clone(),
+                        st.lang.lock().unwrap().clone(),
+                    )
+                })
+                .unwrap_or((None, "metric".to_string(), "zh".to_string()));
+            let city = eng.list_cities().ok().and_then(|cities| {
+                if let Some(id) = city_id.as_deref() {
+                    cities.iter().find(|c| c.id == id).cloned()
+                } else {
+                    None
+                }
+                .or_else(|| cities.into_iter().next())
+            });
+            (city, unit, lang)
+        };
+
+        let (startup_city, unit, lang) = resolve_target(&handle, &bg_engine);
+        if let Some(city) = startup_city {
+            if let Ok(report) = bg_engine
+                .fetch_fused_weather(&city, 7, false, None::<fn(FusedWeatherReport)>)
+                .await
+            {
+                update_tray_label(&handle, &report, &unit, &lang);
+                write_widget_snapshot(&handle, &report);
+            }
+        }
+
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(900));
+        interval.tick().await; // skip immediate tick right after startup hydration
         loop {
             interval.tick().await;
+            let (target_city, unit, lang) = resolve_target(&handle, &bg_engine);
+            if let Some(city) = target_city {
+                if let Ok(report) = bg_engine
+                    .fetch_fused_weather(&city, 7, true, None::<fn(FusedWeatherReport)>)
+                    .await
+                {
+                    update_tray_label(&handle, &report, &unit, &lang);
+                    write_widget_snapshot(&handle, &report);
+                    let _ = handle.emit("tray-report-updated", &report);
+                }
+            }
+
             let hits = bg_engine.patrol_custom_alerts().await;
             for (city, ca) in hits.into_iter().take(2) {
-                let cname = city.local_name.as_deref().unwrap_or(&city.name);
+                let (title, body) = if lang == "zh" {
+                    let cname = city.local_name.as_deref().unwrap_or(&city.name);
+                    (format!("AetherCast 巡检预警 · {}", cname), ca.message_zh)
+                } else {
+                    (format!("AetherCast Alert · {}", city.name), ca.message_en)
+                };
                 let _ = handle
                     .notification()
                     .builder()
-                    .title(format!("AetherCast 巡检预警 · {}", cname))
-                    .body(&ca.message_zh)
+                    .title(title)
+                    .body(body)
                     .show();
             }
         }
@@ -555,6 +727,19 @@ pub fn run() {
         .plugin(tauri_plugin_haptics::init());
     #[cfg(desktop)]
     let builder = builder
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let keep = window
+                    .app_handle()
+                    .try_state::<TrayMenuHandles>()
+                    .map(|h| *h.keep_in_tray.lock().unwrap())
+                    .unwrap_or(false);
+                if keep {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(
@@ -612,6 +797,23 @@ pub fn run() {
             check_for_update,
             install_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running AetherCast desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building AetherCast application")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } = event
+            {
+                if !has_visible_windows {
+                    if let Some(w) = app_handle.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            }
+            let _ = (&app_handle, &event);
+        });
 }

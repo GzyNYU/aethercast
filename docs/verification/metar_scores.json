@@ -1,19 +1,19 @@
 {
-  "updated_at_utc": 1798423534,
-  "pending_count": 85,
+  "updated_at_utc": 1798440465,
+  "pending_count": 133,
   "total_scored_pairs": 11,
   "buckets": [
     {
       "model_id": "aethercast_fused",
       "lead_hours": 6,
-      "abs_err_sum": 11.770000000000001,
+      "abs_err_sum": 11.77,
       "bias_sum": -7.570000000000002,
       "count": 11
     },
     {
       "model_id": "aethercast_pre_assim",
       "lead_hours": 6,
-      "abs_err_sum": 12.710000000000003,
+      "abs_err_sum": 12.710000000000004,
       "bias_sum": -8.47,
       "count": 11
     },
@@ -28,7 +28,7 @@
       "model_id": "open_meteo_aifs",
       "lead_hours": 6,
       "abs_err_sum": 11.1,
-      "bias_sum": -9.299999999999999,
+      "bias_sum": -9.3,
       "count": 11
     },
     {
@@ -70,7 +70,7 @@
       "model_id": "open_meteo_icon",
       "lead_hours": 6,
       "abs_err_sum": 14.900000000000002,
-      "bias_sum": -1.0999999999999965,
+      "bias_sum": -1.0999999999999963,
       "count": 11
     },
     {

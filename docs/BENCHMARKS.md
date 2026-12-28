@@ -64,4 +64,19 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 Strictly out-of-sample verification against **real physical airport METAR thermometers** (zero ERA5 dependency), automatically updated by `.github/workflows/verify-metar.yml`.
 
-> Pending first +6h maturation window (48 captured forecast targets queued for scoring).
+**Updated:** 2026-12-28 02:05 UTC · **Scored Forecast Pairs:** 11 · **Queued Pending:** 85
+
+| Model / Strategy | +6h MAE (°C) | +12h MAE (°C) | +24h MAE (°C) | +48h MAE (°C) | Samples |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| UK Met Office | 0.65 | — | — | — | 2 |
+| NOAA GFS | 0.91 | — | — | — | 11 |
+| Météo-France AROME (2km) | 1.00 | — | — | — | 2 |
+| ECMWF AIFS (AI) | 1.01 | — | — | — | 11 |
+| **AetherCast Fused (Assimilated)** | 1.07 | — | — | — | 11 |
+| JMA GSM/MSM | 1.11 | — | — | — | 11 |
+| AetherCast Fused (Pre-Assim) | 1.16 | — | — | — | 11 |
+| DWD ICON | 1.35 | — | — | — | 11 |
+| ECMWF IFS | 1.58 | — | — | — | 11 |
+| MET Norway | 1.59 | — | — | — | 11 |
+| NOAA HRRR (3km) | 1.75 | — | — | — | 2 |
+| CMC GEM | 2.22 | — | — | — | 11 |

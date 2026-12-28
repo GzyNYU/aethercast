@@ -1,6 +1,91 @@
 {
-  "updated_at_utc": 1798399662,
-  "pending_count": 48,
-  "total_scored_pairs": 0,
-  "buckets": []
+  "updated_at_utc": 1798423534,
+  "pending_count": 85,
+  "total_scored_pairs": 11,
+  "buckets": [
+    {
+      "model_id": "aethercast_fused",
+      "lead_hours": 6,
+      "abs_err_sum": 11.770000000000001,
+      "bias_sum": -7.570000000000002,
+      "count": 11
+    },
+    {
+      "model_id": "aethercast_pre_assim",
+      "lead_hours": 6,
+      "abs_err_sum": 12.710000000000003,
+      "bias_sum": -8.47,
+      "count": 11
+    },
+    {
+      "model_id": "met_norway",
+      "lead_hours": 6,
+      "abs_err_sum": 17.5,
+      "bias_sum": -13.500000000000002,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_aifs",
+      "lead_hours": 6,
+      "abs_err_sum": 11.1,
+      "bias_sum": -9.299999999999999,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_arome",
+      "lead_hours": 6,
+      "abs_err_sum": 2.0,
+      "bias_sum": -2.0,
+      "count": 2
+    },
+    {
+      "model_id": "open_meteo_ecmwf",
+      "lead_hours": 6,
+      "abs_err_sum": 17.400000000000006,
+      "bias_sum": -11.799999999999995,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_gem",
+      "lead_hours": 6,
+      "abs_err_sum": 24.4,
+      "bias_sum": -17.199999999999996,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_gfs",
+      "lead_hours": 6,
+      "abs_err_sum": 9.999999999999998,
+      "bias_sum": -5.399999999999999,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_hrrr",
+      "lead_hours": 6,
+      "abs_err_sum": 3.5000000000000004,
+      "bias_sum": -2.9,
+      "count": 2
+    },
+    {
+      "model_id": "open_meteo_icon",
+      "lead_hours": 6,
+      "abs_err_sum": 14.900000000000002,
+      "bias_sum": -1.0999999999999965,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_jma",
+      "lead_hours": 6,
+      "abs_err_sum": 12.2,
+      "bias_sum": -6.599999999999996,
+      "count": 11
+    },
+    {
+      "model_id": "open_meteo_ukmo",
+      "lead_hours": 6,
+      "abs_err_sum": 1.2999999999999998,
+      "bias_sum": -1.2999999999999998,
+      "count": 2
+    }
+  ]
 }

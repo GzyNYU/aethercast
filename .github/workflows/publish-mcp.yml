@@ -1,0 +1,35 @@
+name: Publish to Official MCP Registry
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.45
+
+jobs:
+  publish-registry:
+    name: Publish io.github.gzynyu/aethercast via GitHub OIDC
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSL -o "${archive}" "${base_url}/${archive}"
+          curl -fsSL -o "checksums.txt" "${base_url}/checksums.txt"
+          sha256sum --ignore-missing --check checksums.txt
+          tar -xzf "${archive}" mcp-publisher
+          chmod +x mcp-publisher
+      - name: Authenticate via GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish server.json to Official MCP Registry
+        run: ./mcp-publisher publish

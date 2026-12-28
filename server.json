@@ -8,12 +8,12 @@
     "url": "https://github.com/GzyNYU/aethercast",
     "source": "github"
   },
-  "version": "4.2.1",
+  "version": "4.2.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "aethercast-mcp",
-      "version": "4.2.1",
+      "version": "4.2.2",
       "transport": {
         "type": "stdio"
       }

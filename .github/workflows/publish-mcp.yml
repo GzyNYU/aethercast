@@ -15,7 +15,7 @@ env:
 
 jobs:
   publish-registry:
-    name: Publish io.github.gzynyu/aethercast via GitHub OIDC
+    name: Publish io.github.GzyNYU/aethercast via GitHub OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

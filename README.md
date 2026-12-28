@@ -11,6 +11,7 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8.svg)
 ![Stack](https://img.shields.io/badge/Rust%20%2B%20WASM%20%2B%20Tauri%20v2-React%2019-8b5cf6.svg)
 ![MCP](https://img.shields.io/badge/AI%20Agents-MCP%20v2%20(stdio%20%2B%20HTTP)-f59e0b.svg)
+[![GzyNYU/aethercast MCP server](https://glama.ai/mcp/servers/GzyNYU/aethercast/badges/score.svg)](https://glama.ai/mcp/servers/GzyNYU/aethercast)
 ![Docker](https://img.shields.io/badge/Docker-GHCR%20multi--arch-2496ED.svg)
 
 [**▶ Open Live PWA Web App**](https://gzynyu.github.io/aethercast/demo/) · [12-City & METAR Benchmarks](docs/BENCHMARKS.md) · [Home Assistant & E-Ink](docs/HOME_ASSISTANT.md) · [Download Latest](https://github.com/GzyNYU/aethercast/releases/latest) · [Methodology](docs/METHODOLOGY.md) · [Launch Kit](docs/LAUNCH.md) · [Changelog](CHANGELOG.md)
@@ -143,6 +144,16 @@ aethercast benchmark --days 7 --out docs/BENCHMARKS.md
 }
 ```
 Or run HTTP mode: `aethercast-mcp --http 127.0.0.1:8788`.
+
+Also published on the Official MCP Registry as `io.github.GzyNYU/aethercast`.
+
+### Glama MCP Directory & Online Inspector
+
+Browse AetherCast on the [Glama MCP Server directory](https://glama.ai/mcp/servers/GzyNYU/aethercast) to review all 5 weather tools, inspect its live quality score, and test it interactively in your browser using [Glama MCP Inspector](https://glama.ai/mcp/inspector) before installing.
+
+<a href="https://glama.ai/mcp/servers/GzyNYU/aethercast">
+  <img src="https://glama.ai/mcp/servers/GzyNYU/aethercast/badges/score.svg" alt="GzyNYU/aethercast MCP server score" />
+</a>
 
 ---
 

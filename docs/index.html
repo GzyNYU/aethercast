@@ -12,7 +12,7 @@
   <meta property="og:url" content="https://gzynyu.github.io/aethercast/" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="AetherCast — Open-Source Weather Fusion" />
-  <meta name="twitter:description" content="0.518°C MAE across 12 climate zones. Rust + 33KB WASM + 51-member ENS + interactive MCP App." />
+  <meta name="twitter:description" content="0.518°C MAE across 12 climate zones. Rust + 52KB WASM + METAR assimilation + Home Assistant E-Ink + Official MCP App." />
   <meta name="twitter:image" content="https://gzynyu.github.io/aethercast/assets/social-preview.png" />
   <link rel="icon" href="assets/icon.png" type="image/png" />
   <style>
@@ -58,6 +58,11 @@
     .phone img { width: 270px; border-radius: 36px; border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 28px 60px -18px rgba(0, 0, 0, 0.75); }
     .desktop-preview { margin-top: 40px; padding: 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--border); }
     .desktop-preview img { width: 100%; display: block; border-radius: 12px; }
+    .gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+    .gallery-item { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 12px; }
+    .gallery-item img { width: 100%; display: block; border-radius: 12px; }
+    .gallery-item figcaption { margin-top: 10px; font-size: 13px; color: var(--muted); text-align: center; }
+    @media (max-width: 780px) { .gallery-grid { grid-template-columns: 1fr; } }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 40px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; }
     .card h3 { margin: 0 0 8px; font-size: 16px; }
@@ -112,7 +117,26 @@
     </section>
 
     <section class="desktop-preview">
-      <img src="assets/desktop-cockpit.png" alt="AetherCast Desktop Pro Mode — 7 Sources + 51-Member ECMWF ENS Envelope" />
+      <img src="assets/cockpit-metar.png" alt="AetherCast v5.0 Cockpit — METAR Truth, Nowcast Assimilation & 51-Member ECMWF ENS" />
+    </section>
+
+    <section class="gallery-grid" aria-label="AetherCast v5.0 Showcase Gallery">
+      <figure class="gallery-item" style="margin:0;">
+        <img src="assets/webgl-upper-air.png" alt="850 hPa upper-air contours and WebGL wind streamlines" />
+        <figcaption>850 hPa Upper-Air Contours &amp; WebGL Wind Streamlines</figcaption>
+      </figure>
+      <figure class="gallery-item" style="margin:0;">
+        <img src="assets/pro-workbench.png" alt="Pro Atmospheric Workbench — vertical sounding, freezing level, stargazing & marine swell" />
+        <figcaption>Pro Atmospheric Workbench (Sounding, VFR/IFR &amp; Marine)</figcaption>
+      </figure>
+      <figure class="gallery-item" style="margin:0;">
+        <img src="assets/mcp-app-card.png" alt="Interactive SEP-1865 MCP App Weather Card" />
+        <figcaption>Interactive SEP-1865 MCP App Card (Official MCP Registry)</figcaption>
+      </figure>
+      <figure class="gallery-item" style="margin:0;">
+        <img src="assets/eink-card.png" alt="800x480 Monochrome E-Ink SVG Weather Card" />
+        <figcaption>800×480 E-Ink SVG Card (Home Assistant / TRMNL / ESP32)</figcaption>
+      </figure>
     </section>
 
     <section id="features" class="grid">

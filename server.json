@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.gzynyu/aethercast",
+  "name": "io.github.GzyNYU/aethercast",
   "title": "AetherCast",
   "description": "Zero-key weather fusion, METAR assimilation, 51-member ENS, route weather & interactive MCP App.",
   "status": "active",

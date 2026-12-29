@@ -1,14 +1,14 @@
 {
-  "updated_at_utc": 1798491083,
-  "pending_count": 119,
-  "total_scored_pairs": 73,
+  "updated_at_utc": 1798518866,
+  "pending_count": 145,
+  "total_scored_pairs": 95,
   "buckets": [
     {
       "model_id": "aethercast_fused",
       "lead_hours": 6,
-      "abs_err_sum": 32.97,
-      "bias_sum": -15.170000000000003,
-      "count": 31
+      "abs_err_sum": 50.44,
+      "bias_sum": -29.320000000000004,
+      "count": 42
     },
     {
       "model_id": "aethercast_fused",
@@ -20,16 +20,16 @@
     {
       "model_id": "aethercast_fused",
       "lead_hours": 24,
-      "abs_err_sum": 13.74,
-      "bias_sum": -6.8000000000000025,
-      "count": 11
+      "abs_err_sum": 33.129999999999995,
+      "bias_sum": -25.11,
+      "count": 22
     },
     {
       "model_id": "aethercast_pre_assim",
       "lead_hours": 6,
-      "abs_err_sum": 34.510000000000005,
-      "bias_sum": -17.51,
-      "count": 31
+      "abs_err_sum": 52.27000000000001,
+      "bias_sum": -31.95,
+      "count": 42
     },
     {
       "model_id": "aethercast_pre_assim",
@@ -41,16 +41,16 @@
     {
       "model_id": "aethercast_pre_assim",
       "lead_hours": 24,
-      "abs_err_sum": 13.74,
-      "bias_sum": -6.8000000000000025,
-      "count": 11
+      "abs_err_sum": 33.129999999999995,
+      "bias_sum": -25.11,
+      "count": 22
     },
     {
       "model_id": "met_norway",
       "lead_hours": 6,
-      "abs_err_sum": 44.3,
-      "bias_sum": -30.1,
-      "count": 31
+      "abs_err_sum": 64.80000000000001,
+      "bias_sum": -48.400000000000006,
+      "count": 42
     },
     {
       "model_id": "met_norway",
@@ -62,16 +62,16 @@
     {
       "model_id": "met_norway",
       "lead_hours": 24,
-      "abs_err_sum": 16.800000000000004,
-      "bias_sum": -14.200000000000005,
-      "count": 11
+      "abs_err_sum": 38.5,
+      "bias_sum": -35.10000000000001,
+      "count": 22
     },
     {
       "model_id": "open_meteo_aifs",
       "lead_hours": 6,
-      "abs_err_sum": 29.700000000000003,
-      "bias_sum": -17.1,
-      "count": 31
+      "abs_err_sum": 52.80000000000001,
+      "bias_sum": -33.4,
+      "count": 42
     },
     {
       "model_id": "open_meteo_aifs",
@@ -83,16 +83,16 @@
     {
       "model_id": "open_meteo_aifs",
       "lead_hours": 24,
-      "abs_err_sum": 14.600000000000003,
-      "bias_sum": -4.799999999999999,
-      "count": 11
+      "abs_err_sum": 36.60000000000001,
+      "bias_sum": -22.599999999999998,
+      "count": 22
     },
     {
       "model_id": "open_meteo_arome",
       "lead_hours": 6,
-      "abs_err_sum": 3.6999999999999993,
-      "bias_sum": -1.1000000000000014,
-      "count": 6
+      "abs_err_sum": 4.699999999999999,
+      "bias_sum": -2.1000000000000014,
+      "count": 8
     },
     {
       "model_id": "open_meteo_arome",
@@ -104,16 +104,16 @@
     {
       "model_id": "open_meteo_arome",
       "lead_hours": 24,
-      "abs_err_sum": 2.7,
-      "bias_sum": -2.7,
-      "count": 2
+      "abs_err_sum": 5.1,
+      "bias_sum": -5.1,
+      "count": 4
     },
     {
       "model_id": "open_meteo_ecmwf",
       "lead_hours": 6,
-      "abs_err_sum": 48.10000000000002,
-      "bias_sum": -28.099999999999994,
-      "count": 31
+      "abs_err_sum": 68.50000000000003,
+      "bias_sum": -46.89999999999999,
+      "count": 42
     },
     {
       "model_id": "open_meteo_ecmwf",
@@ -125,16 +125,16 @@
     {
       "model_id": "open_meteo_ecmwf",
       "lead_hours": 24,
-      "abs_err_sum": 17.799999999999997,
-      "bias_sum": -17.799999999999997,
-      "count": 11
+      "abs_err_sum": 41.7,
+      "bias_sum": -41.7,
+      "count": 22
     },
     {
       "model_id": "open_meteo_gem",
       "lead_hours": 6,
-      "abs_err_sum": 58.10000000000001,
-      "bias_sum": -39.3,
-      "count": 31
+      "abs_err_sum": 83.20000000000002,
+      "bias_sum": -64.4,
+      "count": 42
     },
     {
       "model_id": "open_meteo_gem",
@@ -146,16 +146,16 @@
     {
       "model_id": "open_meteo_gem",
       "lead_hours": 24,
-      "abs_err_sum": 34.10000000000001,
-      "bias_sum": -25.90000000000001,
-      "count": 11
+      "abs_err_sum": 66.7,
+      "bias_sum": -58.500000000000014,
+      "count": 22
     },
     {
       "model_id": "open_meteo_gfs",
       "lead_hours": 6,
-      "abs_err_sum": 34.5,
-      "bias_sum": -13.100000000000001,
-      "count": 31
+      "abs_err_sum": 50.79999999999999,
+      "bias_sum": -20.400000000000002,
+      "count": 42
     },
     {
       "model_id": "open_meteo_gfs",
@@ -167,16 +167,16 @@
     {
       "model_id": "open_meteo_gfs",
       "lead_hours": 24,
-      "abs_err_sum": 17.1,
-      "bias_sum": 3.499999999999998,
-      "count": 11
+      "abs_err_sum": 31.8,
+      "bias_sum": -4.399999999999999,
+      "count": 22
     },
     {
       "model_id": "open_meteo_hrrr",
       "lead_hours": 6,
-      "abs_err_sum": 10.600000000000003,
-      "bias_sum": -2.400000000000002,
-      "count": 6
+      "abs_err_sum": 13.000000000000004,
+      "bias_sum": -0.8000000000000016,
+      "count": 8
     },
     {
       "model_id": "open_meteo_hrrr",
@@ -188,16 +188,16 @@
     {
       "model_id": "open_meteo_hrrr",
       "lead_hours": 24,
-      "abs_err_sum": 1.799999999999999,
-      "bias_sum": 1.799999999999999,
-      "count": 2
+      "abs_err_sum": 2.8999999999999995,
+      "bias_sum": 2.8999999999999995,
+      "count": 4
     },
     {
       "model_id": "open_meteo_icon",
       "lead_hours": 6,
-      "abs_err_sum": 33.099999999999994,
-      "bias_sum": -3.699999999999994,
-      "count": 31
+      "abs_err_sum": 51.59999999999999,
+      "bias_sum": -14.199999999999994,
+      "count": 42
     },
     {
       "model_id": "open_meteo_icon",
@@ -209,16 +209,16 @@
     {
       "model_id": "open_meteo_icon",
       "lead_hours": 24,
-      "abs_err_sum": 14.200000000000003,
-      "bias_sum": -2.0000000000000027,
-      "count": 11
+      "abs_err_sum": 33.900000000000006,
+      "bias_sum": -14.300000000000002,
+      "count": 22
     },
     {
       "model_id": "open_meteo_jma",
       "lead_hours": 6,
-      "abs_err_sum": 34.99999999999999,
-      "bias_sum": -12.199999999999994,
-      "count": 31
+      "abs_err_sum": 53.19999999999999,
+      "bias_sum": -26.399999999999995,
+      "count": 42
     },
     {
       "model_id": "open_meteo_jma",
@@ -230,16 +230,16 @@
     {
       "model_id": "open_meteo_jma",
       "lead_hours": 24,
-      "abs_err_sum": 18.6,
-      "bias_sum": -5.000000000000002,
-      "count": 11
+      "abs_err_sum": 39.0,
+      "bias_sum": -20.400000000000002,
+      "count": 22
     },
     {
       "model_id": "open_meteo_ukmo",
       "lead_hours": 6,
-      "abs_err_sum": 4.8999999999999995,
-      "bias_sum": -3.7,
-      "count": 6
+      "abs_err_sum": 5.6,
+      "bias_sum": -3.0,
+      "count": 8
     },
     {
       "model_id": "open_meteo_ukmo",
@@ -251,9 +251,9 @@
     {
       "model_id": "open_meteo_ukmo",
       "lead_hours": 24,
-      "abs_err_sum": 1.4000000000000004,
-      "bias_sum": -1.4000000000000004,
-      "count": 2
+      "abs_err_sum": 2.5,
+      "bias_sum": -2.5,
+      "count": 4
     }
   ]
 }

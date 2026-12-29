@@ -2,9 +2,9 @@
 
 <img src="docs/assets/icon.png" alt="AetherCast Logo" width="96" />
 
-# AetherCast · v5.1
+# AetherCast · v5.2
 
-**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, 15-min precipitation nowcast, 0–6h METAR assimilation, Skew-T/Hodograph/Aurora, NWS alert polygons, 1-bit E-Ink PNG cards, Home Assistant MQTT & MCP Window Optimizer.**
+**Open-source multi-source weather fusion powered by a shared Rust/WASM engine, multi-variable 0–6h METAR assimilation, 15-min precipitation nowcast, Skew-T/Hodograph/Aurora, 1-bit E-Ink PNG cards, OpenAPI 3.1 `/api/docs`, Home Assistant MQTT & MCP Window Optimizer.**
 
 ![CI](https://github.com/GzyNYU/aethercast/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/GzyNYU/aethercast?color=10b981)
@@ -24,7 +24,7 @@
   <img src="docs/assets/social-preview.png" alt="AetherCast Social Preview & 12-City Benchmark" width="100%" />
 </p>
 
-## Live Showcase Gallery (v5.1)
+## Live Showcase Gallery (v5.2)
 
 | Cockpit + METAR Truth & Nowcast Assimilation | 850 hPa Upper-Air & WebGL Wind |
 | :---: | :---: |
@@ -66,7 +66,16 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 
 ---
 
-## What's New in v5.1
+## What's New in v5.2
+
+- **Multi-Variable 0–6h METAR Assimilation** — Extends real-time airport observation nudging to **dew point** (lapse-adjusted + Magnus RH recalculation, `Td <= T`), **wind speed**, and **altimeter pressure** with exponential decay and compact `Td` / `Wind` / `P` badges in `MetarTruthCard`.
+- **Automated 6-Hour METAR Verification & Live SVG Leaderboard** — `verify-metar.yml` runs every 6 hours, generating [`docs/assets/metar-benchmark.svg`](docs/assets/metar-benchmark.svg) directly from real airport thermometers (embedded above).
+- **OpenAPI 3.1 & Zero-CDN Interactive API Docs** — Self-contained `GET /api/docs` explorer with live GET "Try It" backed by `GET /api/openapi.json` (`3.1.0`).
+- **Config Backup / Restore (`REST` + Settings UI)** — `GET /api/config/export` & bearer-guarded `POST /api/config/import` paired with a **Config Backup & Developer API** card in Settings.
+- **Bilingual Desktop Tray Menu & Global Shortcuts Modal** — Live `zh`/`en` menu bar tray sync plus `?`, `1–7`, `R`, `Esc` keyboard shortcuts modal.
+- **MCP Tool Annotations & Engineering Polish** — Added read-only/idempotent/open-world `annotations` to all 6 MCP tools (plus OCI labels in `Dockerfile.mcp`), split 4 monolithic files into clean modules, added `weather-server` HTTP integration tests, frontend Vitest suites, and an advisory CI security audit job.
+
+## Highlights from v5.1
 
 - **15-Minute Hyperlocal Precipitation Nowcast (`minutely_15`)** — Compact 4-hour rain/snow countdown bar in the Cockpit (`PrecipNowcastBar.tsx`) plus live macOS menu bar countdown badges (`☔30m` / `❄️15m`).
 - **Skew-T log-P Sounding, 0–6 km Hodograph & NOAA Aurora Watch** — True meteorological Skew-T diagram (45° isotherms, dry adiabats, parcel ascent, CAPE shading, NH wind barbs), concentric wind-shear Hodograph, and zero-key NOAA SWPC `Kp` / solar wind / aurora visibility probability.

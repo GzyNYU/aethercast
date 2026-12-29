@@ -602,7 +602,7 @@ fn setup_desktop_shell(app: &mut tauri::App, bg_engine: Arc<WeatherEngine>) -> t
 
     let mut tray_builder = TrayIconBuilder::with_id("aethercast-tray")
         .menu(&menu)
-        .tooltip("AetherCast · Weather Visualizer v5.1")
+        .tooltip("AetherCast · Weather Visualizer v5.2")
         .title("AetherCast")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {

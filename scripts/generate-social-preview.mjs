@@ -242,16 +242,16 @@ async function main() {
     <div class="left">
       <div class="brand-row">
         <div class="icon-wrap"><img src="${iconDataUri}" alt="AetherCast" /></div>
-        <div class="badge"><span class="badge-dot"></span>v5.1 · OPEN-SOURCE · MIT</div>
+        <div class="badge"><span class="badge-dot"></span>v5.2 · OPEN-SOURCE · MIT</div>
       </div>
       <h1>AetherCast</h1>
-      <p class="subtitle">Multi-source Rust/WASM weather fusion with 15-min nowcast, Skew-T &amp; Aurora, 1-bit E-Ink PNG, Home Assistant &amp; MCP Window Optimizer.</p>
+      <p class="subtitle">Multi-source Rust/WASM weather fusion with multi-var METAR assimilation, OpenAPI 3.1 /api/docs, 1-bit E-Ink PNG, Skew-T &amp; MCP App.</p>
       <div class="pills">
-        <span class="pill">15-Min Nowcast</span>
-        <span class="pill">Skew-T + Hodograph</span>
-        <span class="pill">Aurora &amp; Alert Zones</span>
+        <span class="pill">Multi-Var METAR</span>
+        <span class="pill">OpenAPI 3.1 + /api/docs</span>
         <span class="pill">1-Bit E-Ink PNG</span>
-        <span class="pill">MCP Window Optimizer</span>
+        <span class="pill">Skew-T + Aurora</span>
+        <span class="pill">MCP App</span>
       </div>
       <div class="url">gzynyu.github.io/aethercast/demo/</div>
     </div>
@@ -287,11 +287,11 @@ async function main() {
           <div class="verify-val">1.61°C → 0.67°C (-58%)</div>
         </div>
         <div class="verify-chip">
-          <div class="verify-label">Out-of-Sample +6h</div>
-          <div class="verify-val">1.07°C MAE</div>
+          <div class="verify-label">Out-of-Sample +6h (n=95)</div>
+          <div class="verify-val">1.20°C (#1 Global)</div>
         </div>
       </div>
-      <div class="footer-cap">12/12 climate zones · 11/11 airports improved · 76–89% CQR coverage</div>
+      <div class="footer-cap">12/12 climate zones · 95 real airport pairs scored · 76–89% CQR coverage</div>
     </div>
   </div>
 </body>

@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aethercast-desktop"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5758,7 +5758,7 @@ dependencies = [
 
 [[package]]
 name = "weather-cli"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5771,7 +5771,7 @@ dependencies = [
 
 [[package]]
 name = "weather-core"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "anyhow",
  "approx",
@@ -5797,11 +5797,11 @@ dependencies = [
 
 [[package]]
 name = "weather-math"
-version = "5.1.0"
+version = "5.2.0"
 
 [[package]]
 name = "weather-mcp"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5813,7 +5813,7 @@ dependencies = [
 
 [[package]]
 name = "weather-server"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5837,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "weather-wasm"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "wasm-bindgen",
  "weather-math",

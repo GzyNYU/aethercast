@@ -1,0 +1,7 @@
+AetherCast v5.2.0
+- Multi-variable 0-6h METAR assimilation (temp, dew point, wind, pressure)
+- 6-hour airport METAR benchmark SVG leaderboard
+- OpenAPI 3.1 (/api/openapi.json) + zero-CDN /api/docs explorer
+- Config export/import REST & Settings backup card
+- Bilingual desktop tray menu & global shortcuts modal (?)
+- MCP tool annotations & modular codebase refactor

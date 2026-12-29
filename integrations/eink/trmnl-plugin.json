@@ -1,6 +1,6 @@
 {
   "name": "AetherCast Weather Fusion",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "strategy": "polling",
   "polling_url": "http://aethercast.local:8787/api/ha/weather/city-london",
   "image_url": "http://aethercast.local:8787/api/card/city-london.png?theme=eink&units=metric",

@@ -2,7 +2,7 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
-## [Unreleased]
+## [5.2.0] — 2026-12-28
 
 ### Added
 - **Multi-Variable 0–6h METAR Assimilation** — Extends `apply_metar_nowcast_assimilation` beyond temperature to assimilate airport dew point (with consistent Magnus RH recalculation and `Td <= T`), wind speed, and altimeter pressure with exponential decay and bounds checking; surfaces compact `Td`, `Wind`, and `P` delta pills inside `MetarTruthCard`.

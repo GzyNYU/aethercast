@@ -189,6 +189,10 @@ jobs:
             label: macos-arm64
             target: aarch64-apple-darwin
             ext: ""
+          - os: macos-latest
+            label: macos-x64
+            target: x86_64-apple-darwin
+            ext: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

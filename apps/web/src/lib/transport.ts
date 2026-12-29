@@ -413,7 +413,7 @@ export const transport = {
 
   async checkForUpdate(): Promise<UpdateCheckResult> {
     if (!isDesktopRuntime()) {
-      return { available: false, version: null, body: null, current_version: '5.1.0' };
+      return { available: false, version: null, body: null, current_version: '5.2.0' };
     }
     return invoke<UpdateCheckResult>('check_for_update');
   },

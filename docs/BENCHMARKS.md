@@ -64,19 +64,19 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 Strictly out-of-sample verification against **real physical airport METAR thermometers** (zero ERA5 dependency), automatically updated by `.github/workflows/verify-metar.yml`.
 
-**Updated:** 2026-12-29 04:34 UTC · **Scored Forecast Pairs:** 95 · **Queued Pending:** 145
+**Updated:** 2026-12-29 07:12 UTC · **Scored Forecast Pairs:** 105 · **Queued Pending:** 183
 
 | Model / Strategy | +6h MAE (°C) | +12h MAE (°C) | +24h MAE (°C) | +48h MAE (°C) | Samples |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Météo-France AROME (2km) | 0.59 | 0.48 | 1.27 | — | 18 |
-| UK Met Office | 0.70 | 0.78 | 0.62 | — | 18 |
-| NOAA HRRR (3km) | 1.63 | 0.92 | 0.72 | — | 18 |
-| ECMWF AIFS (AI) | 1.26 | 1.02 | 1.66 | — | 95 |
-| **AetherCast Fused (Assimilated)** | 1.20 | 1.29 | 1.51 | — | 95 |
-| NOAA GFS | 1.21 | 1.34 | 1.45 | — | 95 |
-| AetherCast Fused (Pre-Assim) | 1.24 | 1.29 | 1.51 | — | 95 |
-| DWD ICON | 1.23 | 1.52 | 1.54 | — | 95 |
-| JMA GSM/MSM | 1.27 | 1.68 | 1.77 | — | 95 |
-| MET Norway | 1.54 | 1.51 | 1.75 | — | 95 |
-| ECMWF IFS | 1.63 | 1.62 | 1.90 | — | 95 |
-| CMC GEM | 1.98 | 2.23 | 3.03 | — | 95 |
+| Météo-France AROME (2km) | 0.59 | 0.48 | 1.43 | — | 20 |
+| UK Met Office | 0.70 | 0.78 | 1.13 | — | 20 |
+| NOAA HRRR (3km) | 1.63 | 0.92 | 0.66 | — | 19 |
+| ECMWF AIFS (AI) | 1.26 | 1.02 | 1.58 | — | 105 |
+| NOAA GFS | 1.21 | 1.34 | 1.39 | — | 105 |
+| **AetherCast Fused (Assimilated)** | 1.20 | 1.29 | 1.50 | — | 105 |
+| AetherCast Fused (Pre-Assim) | 1.24 | 1.29 | 1.50 | — | 105 |
+| DWD ICON | 1.23 | 1.52 | 1.55 | — | 105 |
+| JMA GSM/MSM | 1.27 | 1.68 | 1.82 | — | 105 |
+| MET Norway | 1.54 | 1.51 | 1.90 | — | 105 |
+| ECMWF IFS | 1.63 | 1.62 | 2.04 | — | 105 |
+| CMC GEM | 1.98 | 2.23 | 2.68 | — | 105 |

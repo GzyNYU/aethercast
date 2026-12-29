@@ -362,7 +362,7 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      <CitySearchModal />
+      <CitySearchModal onOpenShortcuts={() => setShortcutsOpen(true)} />
       <ShortcutsModal open={shortcutsOpen} lang={lang} onClose={() => setShortcutsOpen(false)} />
       <MobileCitiesSheet open={citiesSheetOpen} onClose={() => setCitiesSheetOpen(false)} />
       <SourceAuditDrawer

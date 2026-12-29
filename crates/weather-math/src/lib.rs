@@ -695,6 +695,338 @@ pub fn aurora_visibility_pct(lat_deg: f64, kp_index: f64) -> (f64, f64) {
     ((prob * 10.0).round() / 10.0, (min_lat * 10.0).round() / 10.0)
 }
 
+/// Saturation vapor pressure (hPa) over liquid water via Bolton (1980) Magnus formula.
+pub fn sat_vapor_pressure_hpa(temp_c: f64) -> f64 {
+    if !temp_c.is_finite() {
+        return 0.0;
+    }
+    6.112 * ((17.67 * temp_c) / (temp_c + 243.5)).exp()
+}
+
+/// Saturation mixing ratio (g/kg) at temperature (°C) and pressure (hPa).
+pub fn sat_mixing_ratio_g_kg(temp_c: f64, pressure_hpa: f64) -> f64 {
+    if !temp_c.is_finite() || !pressure_hpa.is_finite() || pressure_hpa <= 50.0 {
+        return 0.0;
+    }
+    let es = sat_vapor_pressure_hpa(temp_c);
+    let denom = (pressure_hpa - es).max(1.0);
+    (621.97 * es / denom).clamp(0.0, 120.0)
+}
+
+/// Relative humidity (%) from air temperature (°C) and dew point (°C) using Magnus formula,
+/// clamped to `5.0..=100.0`.
+pub fn rh_from_temp_dewpoint(temp_c: f64, dew_point_c: f64) -> f64 {
+    if !temp_c.is_finite() || !dew_point_c.is_finite() {
+        return 50.0;
+    }
+    let td = dew_point_c.min(temp_c);
+    let rh = 100.0 * ((17.625 * td) / (243.04 + td) - (17.625 * temp_c) / (243.04 + temp_c)).exp();
+    rh.clamp(5.0, 100.0)
+}
+
+/// Pseudo-adiabatic lapse rate `dT / d(ln P)` in Kelvin (equals °C) per unit `ln(P)`.
+/// Used to integrate moist adiabats and parcel ascent curves on Skew-T log-P diagrams.
+pub fn moist_adiabat_dt_dlnp(temp_c: f64, pressure_hpa: f64) -> f64 {
+    let t_k = (temp_c + 273.15).max(150.0);
+    let p = pressure_hpa.clamp(50.0, 1100.0);
+    let rd = 287.05;
+    let rv = 461.5;
+    let cp = 1004.0;
+    let lv = 2.501e6;
+    let ws = (sat_mixing_ratio_g_kg(temp_c, p) / 1000.0).max(0.0);
+    let num = (rd * t_k / cp) * (1.0 + (lv * ws) / (rd * t_k));
+    let den = 1.0 + (lv * lv * ws) / (cp * rv * t_k * t_k);
+    (num / den).clamp(15.0, 90.0)
+}
+
+/// Return tuple for `multi_var_nowcast_deltas`:
+/// `(raw_temp_delta_c, applied_temp_delta_c, confidence, applied_td_delta_c, applied_wind_delta_ms, applied_pressure_delta_hpa)`.
+pub type MultiVarNowcastDeltas = (f64, f64, f64, Option<f64>, Option<f64>, Option<f64>);
+
+/// Multi-variable METAR / PWS nowcast assimilation delta calculator shared across Rust & WASM.
+#[allow(clippy::too_many_arguments)]
+pub fn multi_var_nowcast_deltas(
+    obs_temp_c: f64,
+    pred_temp_c: f64,
+    obs_td_c: Option<f64>,
+    pred_td_c: f64,
+    obs_wind_ms: Option<f64>,
+    pred_wind_ms: f64,
+    obs_press_hpa: Option<f64>,
+    pred_press_hpa: f64,
+    obs_age_min: f64,
+    dist_km: f64,
+    station_elev_m: Option<f64>,
+    city_elev_m: f64,
+) -> Option<MultiVarNowcastDeltas> {
+    let (raw_t, applied_t, conf) = nowcast_nudge_params(
+        obs_temp_c,
+        pred_temp_c,
+        obs_age_min,
+        dist_km,
+        station_elev_m,
+        city_elev_m,
+    )?;
+    let elev_diff_m = station_elev_m.map(|se| city_elev_m - se).unwrap_or(0.0);
+
+    let applied_td = obs_td_c
+        .filter(|v| v.is_finite() && (-90.0..=60.0).contains(v))
+        .map(|td| {
+            let adj_td = td - 0.002 * elev_diff_m;
+            (adj_td - pred_td_c).clamp(-6.0, 6.0) * conf
+        });
+    let applied_wind = obs_wind_ms
+        .filter(|v| v.is_finite() && (0.0..=120.0).contains(v))
+        .map(|w| (w - pred_wind_ms).clamp(-8.0, 8.0) * conf * 0.75);
+    let applied_press = obs_press_hpa
+        .filter(|v| v.is_finite() && (870.0..=1085.0).contains(v))
+        .map(|p| (p - pred_press_hpa).clamp(-12.0, 12.0) * conf * 0.85);
+
+    Some((raw_t, applied_t, conf, applied_td, applied_wind, applied_press))
+}
+
+/// Thermodynamic & kinematic severe-weather indices computed from a vertical sounding profile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundingIndices {
+    pub cape_j_kg: f64,
+    pub cin_j_kg: f64,
+    pub lfc_hpa: Option<f64>,
+    pub el_hpa: Option<f64>,
+    pub lifted_index: f64,
+    pub k_index: f64,
+    pub shear_0_1km_ms: f64,
+    pub shear_0_6km_ms: f64,
+    pub srh_0_3km_m2s2: f64,
+}
+
+fn interp_at_pressure(ps: &[f64], ys: &[f64], target_p: f64) -> Option<f64> {
+    if ps.len() < 2 || ys.len() < 2 {
+        return None;
+    }
+    let n = ps.len().min(ys.len());
+    for i in 0..n - 1 {
+        let p0 = ps[i];
+        let p1 = ps[i + 1];
+        if (p0 >= target_p && target_p >= p1) || (p1 >= target_p && target_p >= p0) {
+            let denom = p1 - p0;
+            if denom.abs() < 1e-9 {
+                return Some(ys[i]);
+            }
+            let frac = (target_p - p0) / denom;
+            return Some(ys[i] + frac * (ys[i + 1] - ys[i]));
+        }
+    }
+    None
+}
+
+fn interp_uv_at_height(hs: &[f64], us: &[f64], vs: &[f64], target_h: f64) -> Option<(f64, f64)> {
+    let n = hs.len().min(us.len()).min(vs.len());
+    if n < 2 {
+        return None;
+    }
+    if target_h <= hs[0] {
+        return Some((us[0], vs[0]));
+    }
+    if target_h >= hs[n - 1] {
+        return Some((us[n - 1], vs[n - 1]));
+    }
+    for i in 0..n - 1 {
+        let h0 = hs[i];
+        let h1 = hs[i + 1];
+        if h0 <= target_h && target_h <= h1 {
+            let denom = (h1 - h0).max(1e-6);
+            let f = (target_h - h0) / denom;
+            return Some((us[i] + f * (us[i + 1] - us[i]), vs[i] + f * (vs[i + 1] - vs[i])));
+        }
+    }
+    None
+}
+
+/// Compute CAPE, CIN, LFC, EL, Lifted Index, K-Index, 0–1 km / 0–6 km bulk wind shear,
+/// and right-moving Bunkers 0–3 km Storm-Relative Helicity from pressure-ordered sounding levels.
+pub fn compute_sounding_indices(
+    p_hpa: &[f64],
+    t_c: &[f64],
+    td_c: &[f64],
+    height_m: &[f64],
+    wind_ms: &[f64],
+    wind_dir_deg: &[f64],
+) -> SoundingIndices {
+    let n = p_hpa
+        .len()
+        .min(t_c.len())
+        .min(td_c.len())
+        .min(height_m.len())
+        .min(wind_ms.len())
+        .min(wind_dir_deg.len());
+    if n < 2 {
+        return SoundingIndices {
+            cape_j_kg: 0.0,
+            cin_j_kg: 0.0,
+            lfc_hpa: None,
+            el_hpa: None,
+            lifted_index: 0.0,
+            k_index: 0.0,
+            shear_0_1km_ms: 0.0,
+            shear_0_6km_ms: 0.0,
+            srh_0_3km_m2s2: 0.0,
+        };
+    }
+
+    // Sort descending by pressure (surface -> aloft)
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| p_hpa[b].partial_cmp(&p_hpa[a]).unwrap_or(std::cmp::Ordering::Equal));
+    let ps: Vec<f64> = order.iter().map(|&i| p_hpa[i]).collect();
+    let ts: Vec<f64> = order.iter().map(|&i| t_c[i]).collect();
+    let tds: Vec<f64> = order.iter().map(|&i| td_c[i].min(t_c[i])).collect();
+    let hs: Vec<f64> = order.iter().map(|&i| height_m[i]).collect();
+    let us: Vec<f64> = order
+        .iter()
+        .map(|&i| -wind_ms[i] * wind_dir_deg[i].to_radians().sin())
+        .collect();
+    let vs: Vec<f64> = order
+        .iter()
+        .map(|&i| -wind_ms[i] * wind_dir_deg[i].to_radians().cos())
+        .collect();
+
+    // Surface parcel ascent with 10 hPa steps from surface to top pressure
+    let p_sfc = ps[0];
+    let t_sfc = ts[0];
+    let td_sfc = tds[0];
+    let p_top = ps[n - 1].max(150.0);
+    let lcl_h_agl = lcl_cloud_base_m(t_sfc, td_sfc);
+    let p_lcl = p_sfc * ((t_sfc - 0.0098 * lcl_h_agl + 273.15) / (t_sfc + 273.15)).max(0.2).powf(3.496);
+
+    let rd = 287.05;
+    let step = 10.0;
+    let mut p_cur = p_sfc;
+    let mut t_par = t_sfc;
+    let mut cape = 0.0_f64;
+    let mut cin = 0.0_f64;
+    let mut lfc_hpa: Option<f64> = None;
+    let mut el_hpa: Option<f64> = None;
+    let mut prev_buoy = 0.0_f64;
+    let mut t_par_500 = t_sfc;
+
+    while p_cur - step >= p_top {
+        let p_next = p_cur - step;
+        let p_mid = 0.5 * (p_cur + p_next);
+        let dlnp = (p_next / p_cur).ln(); // negative
+        let t_next = if p_mid > p_lcl {
+            // Dry adiabatic ascent
+            (t_par + 273.15) * (p_next / p_cur).powf(0.2857) - 273.15
+        } else {
+            // Pseudo-adiabatic ascent (RK2 midpoint)
+            let k1 = moist_adiabat_dt_dlnp(t_par, p_cur);
+            let t_guess = t_par + 0.5 * dlnp * k1;
+            let k2 = moist_adiabat_dt_dlnp(t_guess, p_mid);
+            t_par + dlnp * k2
+        };
+
+        let t_par_mid = 0.5 * (t_par + t_next);
+        if p_cur >= 500.0 && p_next <= 500.0 {
+            let f = (500.0 - p_cur) / (p_next - p_cur);
+            t_par_500 = t_par + f * (t_next - t_par);
+        }
+
+        if let Some(t_env) = interp_at_pressure(&ps, &ts, p_mid) {
+            let diff = t_par_mid - t_env;
+            let energy = rd * diff * (p_cur / p_next).ln();
+            if diff > 0.0 {
+                cape += energy;
+                if lfc_hpa.is_none() && p_mid <= p_lcl + 40.0 {
+                    lfc_hpa = Some((p_mid).round());
+                }
+            } else if p_mid > 400.0 && lfc_hpa.is_none() {
+                cin += energy; // negative
+            }
+            if prev_buoy > 0.0 && diff <= 0.0 && lfc_hpa.is_some() {
+                el_hpa = Some(p_mid.round());
+            }
+            prev_buoy = diff;
+        }
+
+        p_cur = p_next;
+        t_par = t_next;
+    }
+
+    let t500_env = interp_at_pressure(&ps, &ts, 500.0).unwrap_or(ts[n - 1]);
+    let lifted_index = t500_env - t_par_500;
+
+    let t850 = interp_at_pressure(&ps, &ts, 850.0).unwrap_or(t_sfc);
+    let td850 = interp_at_pressure(&ps, &tds, 850.0).unwrap_or(td_sfc);
+    let t700 = interp_at_pressure(&ps, &ts, 700.0).unwrap_or(t850 - 8.0);
+    let td700 = interp_at_pressure(&ps, &tds, 700.0).unwrap_or(td850 - 10.0);
+    let k_index = (t850 - t500_env) + td850 - (t700 - td700);
+
+    // AGL heights for kinematic shear & SRH
+    let h_sfc = hs[0];
+    let hs_agl: Vec<f64> = hs.iter().map(|&h| (h - h_sfc).max(0.0)).collect();
+    let vec_diff = |h_lo: f64, h_hi: f64| -> f64 {
+        match (
+            interp_uv_at_height(&hs_agl, &us, &vs, h_lo),
+            interp_uv_at_height(&hs_agl, &us, &vs, h_hi),
+        ) {
+            (Some((u0, v0)), Some((u1, v1))) => ((u1 - u0).powi(2) + (v1 - v0).powi(2)).sqrt(),
+            _ => 0.0,
+        }
+    };
+    let shear_0_1km = vec_diff(0.0, 1000.0);
+    let shear_0_6km = vec_diff(0.0, 6000.0);
+
+    // Bunkers right-moving storm motion & 0–3 km SRH
+    let mut u_sum = 0.0;
+    let mut v_sum = 0.0;
+    let mut cnt = 0.0;
+    for hk in [0.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0, 6000.0] {
+        if let Some((u, v)) = interp_uv_at_height(&hs_agl, &us, &vs, hk) {
+            u_sum += u;
+            v_sum += v;
+            cnt += 1.0;
+        }
+    }
+    let (u_mean, v_mean) = if cnt > 0.0 {
+        (u_sum / cnt, v_sum / cnt)
+    } else {
+        (us[0], vs[0])
+    };
+    let (u0, v0) = interp_uv_at_height(&hs_agl, &us, &vs, 0.0).unwrap_or((us[0], vs[0]));
+    let (u6, v6) = interp_uv_at_height(&hs_agl, &us, &vs, 6000.0).unwrap_or((us[n - 1], vs[n - 1]));
+    let sx = u6 - u0;
+    let sy = v6 - v0;
+    let smag = (sx * sx + sy * sy).sqrt().max(1e-6);
+    // 7.5 m/s perpendicular right-of-shear offset
+    let cx = u_mean + 7.5 * (sy / smag);
+    let cy = v_mean - 7.5 * (sx / smag);
+
+    let mut srh = 0.0;
+    let steps_h = [0.0, 500.0, 1000.0, 1500.0, 2000.0, 2500.0, 3000.0];
+    for w in steps_h.windows(2) {
+        if let (Some((ua, va)), Some((ub, vb))) = (
+            interp_uv_at_height(&hs_agl, &us, &vs, w[0]),
+            interp_uv_at_height(&hs_agl, &us, &vs, w[1]),
+        ) {
+            let sr_ua = ua - cx;
+            let sr_va = va - cy;
+            let sr_ub = ub - cx;
+            let sr_vb = vb - cy;
+            srh += sr_ub * sr_va - sr_ua * sr_vb;
+        }
+    }
+
+    SoundingIndices {
+        cape_j_kg: cape.max(0.0).round(),
+        cin_j_kg: cin.min(0.0).round(),
+        lfc_hpa,
+        el_hpa,
+        lifted_index: (lifted_index * 10.0).round() / 10.0,
+        k_index: (k_index * 10.0).round() / 10.0,
+        shear_0_1km_ms: (shear_0_1km * 10.0).round() / 10.0,
+        shear_0_6km_ms: (shear_0_6km * 10.0).round() / 10.0,
+        srh_0_3km_m2s2: srh.round(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -843,5 +1175,50 @@ mod tests {
         assert!(mid_prob < 5.0);
         assert!(high_prob > mid_prob);
         assert!(high_min_lat < mid_min_lat);
+    }
+
+    #[test]
+    fn test_sounding_thermo_and_multi_var_nowcast() {
+        assert!((sat_vapor_pressure_hpa(0.0) - 6.112).abs() < 0.01);
+        assert!(sat_mixing_ratio_g_kg(20.0, 1000.0) > 14.0);
+        assert!((rh_from_temp_dewpoint(20.0, 20.0) - 100.0).abs() < 1e-6);
+        let rh = rh_from_temp_dewpoint(20.0, 10.0);
+        assert!(rh > 50.0 && rh < 55.0);
+        let slope = moist_adiabat_dt_dlnp(20.0, 850.0);
+        assert!(slope > 25.0 && slope < 75.0);
+
+        let ps = [1000.0, 925.0, 850.0, 700.0, 500.0, 300.0];
+        let ts = [28.0, 21.0, 15.0, 2.0, -18.0, -45.0];
+        let tds = [22.0, 16.0, 12.0, -4.0, -28.0, -52.0];
+        let hs = [110.0, 780.0, 1500.0, 3050.0, 5650.0, 9300.0];
+        let ws = [4.0, 8.0, 12.0, 16.0, 24.0, 34.0];
+        let dirs = [150.0, 175.0, 200.0, 230.0, 255.0, 270.0];
+        let idx = compute_sounding_indices(&ps, &ts, &tds, &hs, &ws, &dirs);
+        assert!(idx.cape_j_kg > 500.0);
+        assert!(idx.lifted_index < 0.0);
+        assert!(idx.k_index > 20.0);
+        assert!(idx.shear_0_6km_ms > idx.shear_0_1km_ms);
+        assert!(idx.srh_0_3km_m2s2.is_finite());
+
+        let (raw_t, app_t, conf, app_td, app_w, app_p) = multi_var_nowcast_deltas(
+            12.0,
+            9.0,
+            Some(8.0),
+            6.0,
+            Some(6.0),
+            3.0,
+            Some(1020.0),
+            1014.0,
+            5.0,
+            0.0,
+            Some(10.0),
+            10.0,
+        )
+        .unwrap();
+        assert!((raw_t - 3.0).abs() < 1e-6);
+        assert!(app_t > 2.0 && conf > 0.85);
+        assert!(app_td.unwrap() > 1.0);
+        assert!(app_w.unwrap() > 1.5);
+        assert!(app_p.unwrap() > 3.5);
     }
 }

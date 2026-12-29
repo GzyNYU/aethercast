@@ -1,4 +1,5 @@
 import React from 'react';
+import { moistAdiabatDtDlnp, satMixingRatioGKg } from '../../lib/wasmMath';
 import type { ProAtmosphereReport } from '../../lib/types';
 
 const WindBarb: React.FC<{ cx: number; cy: number; speedMs: number; dirDeg: number }> = ({
@@ -155,7 +156,41 @@ export const SkewTSoundingSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh
     .map((l, i) => `${i === 0 ? 'M' : 'L'} ${tx(parcelAt(l.pressure_hpa), l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
     .join(' ');
 
-  // Subtle CAPE polygon where lifted parcel exceeds environmental T
+  // Moist adiabats integrated upward using shared Rust/WASM pseudo-adiabatic lapse rate
+  const moistAdiabats = [8, 14, 20, 26].map((tStart) => {
+    let tCur = tStart;
+    const pts: string[] = [];
+    for (let i = 0; i < pSamples.length; i++) {
+      const p = pSamples[i];
+      if (i > 0) {
+        const pPrev = pSamples[i - 1];
+        const dlnp = Math.log(p / pPrev);
+        const k1 = moistAdiabatDtDlnp(tCur, pPrev);
+        tCur = tCur + dlnp * moistAdiabatDtDlnp(tCur + 0.5 * dlnp * k1, 0.5 * (p + pPrev));
+      }
+      pts.push(`${i === 0 ? 'M' : 'L'} ${tx(tCur, p).toFixed(1)},${py(p).toFixed(1)}`);
+    }
+    return pts.join(' ');
+  });
+
+  // Subtle saturation mixing ratio lines (g/kg)
+  const mixingLines = [2, 5, 10, 16].map((wsTarget) => {
+    const pts: string[] = [];
+    pSamples.forEach((p, i) => {
+      // Solve ws(T, p) = wsTarget via quick bisection on [-45, 35]
+      let lo = -45;
+      let hi = 35;
+      for (let k = 0; k < 12; k++) {
+        const mid = 0.5 * (lo + hi);
+        if (satMixingRatioGKg(mid, p) < wsTarget) lo = mid;
+        else hi = mid;
+      }
+      pts.push(`${i === 0 ? 'M' : 'L'} ${tx(0.5 * (lo + hi), p).toFixed(1)},${py(p).toFixed(1)}`);
+    });
+    return { ws: wsTarget, d: pts.join(' ') };
+  });
+
+  // Subtle CAPE & CIN polygons where lifted parcel exceeds/lags environmental T
   const capeLevels = levels.filter((l) => parcelAt(l.pressure_hpa) > l.temp_c);
   const capePoly =
     capeLevels.length >= 2
@@ -164,6 +199,16 @@ export const SkewTSoundingSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh
           .map((l) => `${tx(l.temp_c, l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
           .join(' L ')} Z`
       : '';
+  const cinLevels = levels.filter((l) => l.pressure_hpa >= 450 && parcelAt(l.pressure_hpa) < l.temp_c);
+  const cinPoly =
+    cinLevels.length >= 2
+      ? `M ${cinLevels.map((l) => `${tx(parcelAt(l.pressure_hpa), l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`).join(' L ')} L ${[...cinLevels]
+          .reverse()
+          .map((l) => `${tx(l.temp_c, l.pressure_hpa).toFixed(1)},${py(l.pressure_hpa).toFixed(1)}`)
+          .join(' L ')} Z`
+      : '';
+  const lfcP = report.sounding_indices?.lfc_hpa ?? null;
+  const elP = report.sounding_indices?.el_hpa ?? null;
 
   return (
     <svg data-testid="skewt-svg" viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
@@ -193,6 +238,16 @@ export const SkewTSoundingSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh
           <path key={`da-${i}`} d={d} fill="none" stroke="rgba(251,191,36,0.16)" strokeWidth="1" strokeDasharray="4,4" />
         ))}
 
+        {/* Moist adiabats (pseudo-adiabatic) */}
+        {moistAdiabats.map((d, i) => (
+          <path key={`ma-${i}`} d={d} fill="none" stroke="rgba(45,212,191,0.22)" strokeWidth="1" strokeDasharray="5,5" />
+        ))}
+
+        {/* Saturation mixing ratio lines */}
+        {mixingLines.map((m) => (
+          <path key={`ws-${m.ws}`} d={m.d} fill="none" stroke="rgba(244,114,182,0.18)" strokeWidth="0.9" strokeDasharray="2,4" />
+        ))}
+
         {/* Skewed isotherms */}
         {[-60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40].map((t) => {
           const isZero = t === 0;
@@ -210,8 +265,23 @@ export const SkewTSoundingSvg: React.FC<{ report: ProAtmosphereReport; lang: 'zh
           );
         })}
 
-        {/* CAPE shading */}
-        {capePoly && <path d={capePoly} fill="rgba(245,158,11,0.18)" />}
+        {/* CIN & CAPE shading */}
+        {cinPoly && <path d={cinPoly} fill="rgba(56,189,248,0.12)" />}
+        {capePoly && <path d={capePoly} fill="rgba(245,158,11,0.20)" />}
+
+        {/* LFC & EL reference markers */}
+        {lfcP !== null && lfcP >= minP && lfcP <= maxP && (
+          <g>
+            <line x1={padL} y1={py(lfcP)} x2={padL + plotW} y2={py(lfcP)} stroke="rgba(52,211,153,0.55)" strokeWidth="1" strokeDasharray="3,3" />
+            <text x={padL + 6} y={py(lfcP) - 3} fill="#6ee7b7" fontSize="9" fontFamily="ui-monospace,monospace">LFC {Math.round(lfcP)}</text>
+          </g>
+        )}
+        {elP !== null && elP >= minP && elP <= maxP && (
+          <g>
+            <line x1={padL} y1={py(elP)} x2={padL + plotW} y2={py(elP)} stroke="rgba(251,146,60,0.55)" strokeWidth="1" strokeDasharray="3,3" />
+            <text x={padL + 6} y={py(elP) - 3} fill="#fdba74" fontSize="9" fontFamily="ui-monospace,monospace">EL {Math.round(elP)}</text>
+          </g>
+        )}
 
         {/* Surface parcel curve */}
         <path d={parcelPath} fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="3,3" opacity="0.85" />

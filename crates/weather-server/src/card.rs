@@ -324,6 +324,8 @@ mod tests {
             humidity_pct: 68.0,
             pressure_hpa: 1015.0,
             wind_speed_ms: 4.2,
+            wind_p10_ms: 2.5,
+            wind_p90_ms: 6.0,
             wind_dir_deg: 210.0,
             wind_dir_consensus: 0.9,
             precip_mm: 0.0,
@@ -393,6 +395,7 @@ mod tests {
             nowcast_assimilation: None,
             ensemble: None,
             precip_nowcast: None,
+            climate_anomaly: None,
         }
     }
 

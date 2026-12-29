@@ -1,6 +1,6 @@
 use crate::providers::ProviderMeta;
 use crate::types::{
-    City, CustomAlertRule, ProviderConfigUpdate, ProviderForecast, SourcePrior,
+    City, CustomAlertRule, ProviderConfigUpdate, ProviderForecast, PwsObservation, SourcePrior,
 };
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -213,6 +213,18 @@ impl Storage {
             CREATE TABLE IF NOT EXISTS app_settings (
                 key TEXT PRIMARY KEY,
                 value_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS pws_observations (
+                city_id TEXT PRIMARY KEY,
+                station_name TEXT NOT NULL,
+                observed_at_utc INTEGER NOT NULL,
+                temp_c REAL NOT NULL,
+                dew_point_c REAL,
+                humidity_pct REAL,
+                wind_speed_ms REAL,
+                pressure_hpa REAL,
+                source TEXT NOT NULL DEFAULT 'http'
             );
             ",
         )?;
@@ -788,5 +800,51 @@ impl Storage {
         let conn = self.conn.lock();
         conn.execute("DELETE FROM alert_rules WHERE id = ?1", params![id])?;
         Ok(())
+    }
+
+    pub fn upsert_pws_observation(&self, obs: &PwsObservation) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO pws_observations
+                (city_id, station_name, observed_at_utc, temp_c, dew_point_c, humidity_pct, wind_speed_ms, pressure_hpa, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                obs.city_id,
+                obs.station_name,
+                obs.observed_at_utc,
+                obs.temp_c,
+                obs.dew_point_c,
+                obs.humidity_pct,
+                obs.wind_speed_ms,
+                obs.pressure_hpa,
+                obs.source,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_latest_pws_observation(&self, city_id: &str) -> Result<Option<PwsObservation>> {
+        let conn = self.conn.lock();
+        let row = conn
+            .query_row(
+                "SELECT city_id, station_name, observed_at_utc, temp_c, dew_point_c, humidity_pct, wind_speed_ms, pressure_hpa, source
+                 FROM pws_observations WHERE city_id = ?1",
+                params![city_id],
+                |r| {
+                    Ok(PwsObservation {
+                        city_id: r.get(0)?,
+                        station_name: r.get(1)?,
+                        observed_at_utc: r.get(2)?,
+                        temp_c: r.get(3)?,
+                        dew_point_c: r.get(4)?,
+                        humidity_pct: r.get(5)?,
+                        wind_speed_ms: r.get(6)?,
+                        pressure_hpa: r.get(7)?,
+                        source: r.get(8)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
     }
 }

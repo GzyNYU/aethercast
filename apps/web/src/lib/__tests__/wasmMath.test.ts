@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import manifest from '../../../public/manifest.json';
 import {
   auroraVisibilityPct,
+  computeSoundingIndices,
   cqrInterval,
   dewPointC,
   empiricalCrps,
@@ -12,9 +13,13 @@ import {
   madZScores,
   median,
   minutely15PeakMmH,
+  moistAdiabatDtDlnp,
   moonIlluminationPct,
+  multiVarNowcastDeltas,
   nowcastNudgeDelta,
   quantile,
+  rhFromTempDewpoint,
+  satMixingRatioGKg,
   stargazingScore,
   wbgtC,
   weightedHuber,
@@ -112,5 +117,28 @@ describe('wasmMath shared meteorological primitives', () => {
     expect(lowProb).toBeLessThan(5);
     expect(highMinLat).toBeLessThan(lowMinLat);
     expect(minutely15PeakMmH([0, 0.25, 0.8, 0.1])).toBeCloseTo(3.2, 6);
+  });
+
+  it('computes sounding thermodynamics, saturation mixing ratio, and multi-var nowcast deltas', () => {
+    expect(satMixingRatioGKg(20, 1000)).toBeGreaterThan(14);
+    expect(rhFromTempDewpoint(20, 20)).toBeCloseTo(100, 4);
+    expect(moistAdiabatDtDlnp(20, 850)).toBeGreaterThan(25);
+    const idx = computeSoundingIndices(
+      [1000, 925, 850, 700, 500, 300],
+      [28, 21, 15, 2, -18, -45],
+      [22, 16, 12, -4, -28, -52],
+      [110, 780, 1500, 3050, 5650, 9300],
+      [4, 8, 12, 16, 24, 34],
+      [150, 175, 200, 230, 255, 270]
+    );
+    expect(idx.cape_j_kg).toBeGreaterThan(500);
+    expect(idx.lifted_index).toBeLessThan(0);
+    expect(idx.shear_0_6km_ms).toBeGreaterThan(idx.shear_0_1km_ms);
+    const d = multiVarNowcastDeltas(12, 9, 8, 6, 6, 3, 1020, 1014, 5, 0, 10, 10);
+    expect(d).not.toBeNull();
+    expect(d!.appliedTempDeltaC).toBeGreaterThan(2);
+    expect(d!.appliedTdDeltaC!).toBeGreaterThan(1);
+    expect(d!.appliedWindDeltaMs!).toBeGreaterThan(1.5);
+    expect(d!.appliedPressureDeltaHpa!).toBeGreaterThan(3.5);
   });
 });

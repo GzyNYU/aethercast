@@ -184,6 +184,28 @@ export const ProWorkbenchView: React.FC = () => {
                   </span>
                 </div>
                 <SkewTSoundingSvg report={pro} lang={lang} />
+                {pro.sounding_indices && (
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums" data-testid="sounding-indices">
+                    {[
+                      { k: 'CIN', v: `${Math.round(pro.sounding_indices.cin_j_kg)} J/kg` },
+                      {
+                        k: 'LFC / EL',
+                        v: `${pro.sounding_indices.lfc_hpa ? `${Math.round(pro.sounding_indices.lfc_hpa)}` : '—'} / ${pro.sounding_indices.el_hpa ? `${Math.round(pro.sounding_indices.el_hpa)}` : '—'} hPa`,
+                      },
+                      { k: 'Lifted Idx', v: `${pro.sounding_indices.lifted_index.toFixed(1)}°C` },
+                      { k: 'K-Index', v: `${pro.sounding_indices.k_index.toFixed(1)}` },
+                      { k: '0–1km Shear', v: `${pro.sounding_indices.shear_0_1km_ms.toFixed(1)} m/s` },
+                      { k: '0–6km Shear', v: `${pro.sounding_indices.shear_0_6km_ms.toFixed(1)} m/s` },
+                      { k: '0–3km SRH', v: `${Math.round(pro.sounding_indices.srh_0_3km_m2s2)} m²/s²` },
+                      { k: 'Parcel CAPE', v: `${Math.round(pro.sounding_indices.cape_j_kg)} J/kg` },
+                    ].map((it) => (
+                      <div key={it.k} className="px-2.5 py-1.5 rounded-xl bg-slate-950/45 border border-slate-800/70">
+                        <div className="text-[10px] text-slate-400">{it.k}</div>
+                        <div className="font-semibold text-slate-100 mt-0.5">{it.v}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className={cardCls}>
                 <div className="mb-3">

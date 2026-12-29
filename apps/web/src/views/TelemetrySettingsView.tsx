@@ -381,6 +381,64 @@ export const TelemetrySettingsView: React.FC = () => {
             /api/openapi.json
           </a>
         </div>
+        {(() => {
+          const feedCityId = activeCityId || cities[0]?.id || 'city-london';
+          const origin =
+            typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8787';
+          const icsUrl = `${origin}/api/calendar/${encodeURIComponent(feedCityId)}.ics`;
+          const atomUrl = `${origin}/api/alerts/${encodeURIComponent(feedCityId)}.xml`;
+          const pwsUrl = `${origin}/api/pws/observe`;
+          const copyUrl = (label: string, value: string) => {
+            navigator.clipboard?.writeText(value).catch(() => {});
+            notify(lang === 'zh' ? `已复制 ${label}` : `Copied ${label}`);
+          };
+          return (
+            <div className="pt-2 border-t border-slate-700/35 space-y-2 text-[11px]">
+              <div className="text-slate-400 font-medium">
+                {lang === 'zh'
+                  ? '订阅链接与本地气象站 (PWS / Ecowitt) 推送端点（点击复制）'
+                  : 'Subscription Feeds & Local PWS / Ecowitt Push Endpoint (click to copy)'}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => copyUrl('.ics calendar feed', icsUrl)}
+                  className="text-left px-3 py-2 rounded-xl glass-card border border-sky-500/25 hover:border-sky-400/60 cursor-pointer"
+                >
+                  <div className="text-sky-300 font-semibold">Calendar (.ics)</div>
+                  <div className="font-mono text-[10px] text-slate-400 truncate mt-0.5">
+                    {icsUrl}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyUrl('Atom alerts feed', atomUrl)}
+                  className="text-left px-3 py-2 rounded-xl glass-card border border-amber-500/25 hover:border-amber-400/60 cursor-pointer"
+                >
+                  <div className="text-amber-300 font-semibold">Alerts Atom (.xml)</div>
+                  <div className="font-mono text-[10px] text-slate-400 truncate mt-0.5">
+                    {atomUrl}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyUrl(
+                      'PWS curl command',
+                      `curl -X POST "${pwsUrl}" -H "Content-Type: application/json" -d '{"city_id":"${feedCityId}","station_name":"Roof","temp_c":18.4,"humidity_pct":62}'`
+                    )
+                  }
+                  className="text-left px-3 py-2 rounded-xl glass-card border border-teal-500/25 hover:border-teal-400/60 cursor-pointer"
+                >
+                  <div className="text-teal-300 font-semibold">POST PWS / Ecowitt</div>
+                  <div className="font-mono text-[10px] text-slate-400 truncate mt-0.5">
+                    {pwsUrl}
+                  </div>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Custom Weather Alert Rules Manager */}

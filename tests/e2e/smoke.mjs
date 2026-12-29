@@ -171,10 +171,41 @@ async function main() {
     if (!exportRes.ok || exportJson.schema_version !== 1 || !Array.isArray(exportJson.cities)) {
       throw new Error(`Config export endpoint failed: HTTP ${exportRes.status}`);
     }
+    const hzRes = await fetch(`${SERVER_URL}/healthz`);
+    const rzRes = await fetch(`${SERVER_URL}/readyz`);
+    if (!hzRes.ok || !rzRes.ok) {
+      throw new Error(`Probes failed: /healthz=${hzRes.status} /readyz=${rzRes.status}`);
+    }
+    const pwsPost = await fetch(`${SERVER_URL}/api/pws/observe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        city_id: 'city-london',
+        station_name: 'E2E-Roof',
+        tempf: 60.8,
+        humidity: 65,
+        windspeedmph: 4.5,
+      }),
+    });
+    const pwsGet = await fetch(`${SERVER_URL}/api/pws/city-london`);
+    const pwsJson = await pwsGet.json();
+    if (!pwsPost.ok || !pwsGet.ok || pwsJson.observation?.station_name !== 'E2E-Roof') {
+      throw new Error(`PWS round-trip failed: POST=${pwsPost.status} GET=${pwsGet.status}`);
+    }
+    const icsRes = await fetch(`${SERVER_URL}/api/calendar/city-london.ics`);
+    const icsTxt = await icsRes.text();
+    if (!icsRes.ok || !icsTxt.includes('BEGIN:VCALENDAR')) {
+      throw new Error(`Calendar .ics feed failed: HTTP ${icsRes.status}`);
+    }
+    const atomRes = await fetch(`${SERVER_URL}/api/alerts/city-london.xml`);
+    const atomTxt = await atomRes.text();
+    if (!atomRes.ok || !atomTxt.includes('<feed xmlns="http://www.w3.org/2005/Atom">')) {
+      throw new Error(`Atom alerts feed failed: HTTP ${atomRes.status}`);
+    }
     if (proJson.sounding.length < 4) {
       throw new Error(`Pro sounding unexpectedly short: ${proJson.sounding.length}`);
     }
-    console.log(`[e2e] v5.1 APIs + OpenAPI 3.1 OK (SVG, 1-bit PNG ${pngBuf.length}B, Window x${winJson.windows.length}, HA, Pro ${proJson.sounding.length} lvls, /metrics, /api/docs, /api/config/export)`);
+    console.log(`[e2e] v5.2 APIs + Feeds + Probes OK (SVG, 1-bit PNG ${pngBuf.length}B, Window x${winJson.windows.length}, PWS, .ics, Atom .xml, /healthz, /readyz, /metrics, /api/docs)`);
 
     chrome = spawn(
       chromeBin,
@@ -244,6 +275,17 @@ async function main() {
     if (!modalClosed) throw new Error('ShortcutsModal did not close on Escape key');
     console.log('[e2e] ShortcutsModal (? / Esc) OK');
 
+    // 1c. Command Palette (Ctrl/Cmd+K to open, Escape to close)
+    await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`);
+    await sleep(200);
+    const paletteOpened = await cdp.eval(`Boolean(document.querySelector('[data-testid="command-palette"]'))`);
+    if (!paletteOpened) throw new Error('Command Palette did not open on Ctrl+K');
+    await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(200);
+    const paletteClosed = await cdp.eval(`!document.querySelector('[data-testid="command-palette"]')`);
+    if (!paletteClosed) throw new Error('Command Palette did not close on Escape key');
+    console.log('[e2e] Command Palette (Ctrl+K / Esc) OK');
+
     // 2. Navigate across primary tabs and assert each renders with 0 uncaught errors
     const views = [
       { label: 'Radar', expectText: '850 hPa' },
@@ -273,6 +315,15 @@ async function main() {
         throw new Error(`View failed to render: ${v.label}\nText: ${snap}`);
       }
       if (v.label === 'Trip Planner') {
+        let hasWin = false;
+        for (let i = 0; i < 40; i++) {
+          hasWin = await cdp.eval(`Boolean(document.querySelector('[data-testid="best-windows-card"]'))`);
+          if (hasWin) break;
+          await sleep(250);
+        }
+        if (!hasWin) {
+          throw new Error('Trip Planner BestWindowsCard did not render');
+        }
         await cdp.eval(`(() => {
           const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Route'));
           if (btn) btn.click();
@@ -289,12 +340,12 @@ async function main() {
       if (v.label === 'Pro Lab') {
         let hasDiag = false;
         for (let i = 0; i < 40; i++) {
-          hasDiag = await cdp.eval(`Boolean(document.querySelector('[data-testid="skewt-svg"]'))`);
+          hasDiag = await cdp.eval(`Boolean(document.querySelector('[data-testid="skewt-svg"]')) && Boolean(document.querySelector('[data-testid="sounding-indices"]'))`);
           if (hasDiag) break;
           await sleep(250);
         }
         if (!hasDiag) {
-          throw new Error('Pro Lab Skew-T diagram did not render');
+          throw new Error('Pro Lab Skew-T diagram or sounding-indices did not render');
         }
       }
       console.log(`[e2e] Desktop View "${v.label}" OK`);

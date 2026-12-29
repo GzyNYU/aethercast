@@ -43,6 +43,7 @@ function regionalModelApplies(id: string, lat: number, lon: number): boolean {
 
 import {
   auroraVisibilityPct,
+  computeSoundingIndices,
   cqrInterval,
   dewPointC,
   feelsLikeC,
@@ -396,6 +397,8 @@ export const liveWebEngine = {
         humidity_pct: round(rh, 1),
         pressure_hpa: round(pres, 1),
         wind_speed_ms: round(wind),
+        wind_p10_ms: round(windVals.length ? Math.min(wind, quantile(windVals, 0.1)) : wind),
+        wind_p90_ms: round(windVals.length ? Math.max(wind, quantile(windVals, 0.9)) : wind),
         wind_dir_deg: round(wdir, 1),
         wind_dir_consensus: 0.9,
         precip_mm: round(precip),
@@ -475,6 +478,7 @@ export const liveWebEngine = {
       nowcast_assimilation: null,
       ensemble,
       precip_nowcast: precipNowcast,
+      climate_anomaly: null,
     };
   },
 
@@ -896,6 +900,14 @@ export const liveWebEngine = {
       }
     }
     const nowSec = Math.floor(Date.now() / 1000);
+    const soundingIndices = computeSoundingIndices(
+      sounding.map((l) => l.pressure_hpa),
+      sounding.map((l) => l.temp_c),
+      sounding.map((l) => l.dew_point_c),
+      sounding.map((l) => l.height_m),
+      sounding.map((l) => l.wind_speed_ms),
+      sounding.map((l) => l.wind_dir_deg)
+    );
     return {
       city_id: city.id,
       city_name: city.name,
@@ -907,7 +919,7 @@ export const liveWebEngine = {
       surface_dew_point_c: round(std, 1),
       lcl_cloud_base_m: lcl,
       freezing_level_m: Math.round(freezing),
-      cape_j_kg: Math.round(first('cape') ?? 0),
+      cape_j_kg: Math.round(Math.max(first('cape') ?? 0, soundingIndices.cape_j_kg)),
       visibility_m: Math.round(vis),
       flight_category: fltCat,
       cloud_low_pct: Math.round(cl),
@@ -918,6 +930,7 @@ export const liveWebEngine = {
       sounding,
       marine,
       space_weather: spaceWeather,
+      sounding_indices: soundingIndices,
     };
   },
 };

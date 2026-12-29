@@ -6,36 +6,40 @@ use crate::providers::aux_feeds::{
 };
 use crate::providers::met_norway::{MetNorwayFetchOutcome, MetNorwayProvider};
 use crate::providers::open_meteo::{
-    fetch_air_quality, fetch_ecmwf_ensemble, fetch_elevation, fetch_minutely15_nowcast,
-    fetch_open_meteo_batch, fetch_pro_atmosphere, fetch_spatial_field_grid,
-    model_param_for_provider_id, regional_model_applies, search_cities,
+    fetch_air_quality, fetch_climate_anomaly, fetch_ecmwf_ensemble, fetch_elevation,
+    fetch_minutely15_nowcast, fetch_open_meteo_batch, fetch_pro_atmosphere,
+    fetch_spatial_field_grid, model_param_for_provider_id, regional_model_applies, search_cities,
 };
 use crate::providers::{build_default_providers, FetchContext, ProviderMeta, WeatherProvider};
 use crate::resilience::ResilienceHub;
 use crate::route::build_route_weather_report;
 use crate::storage::Storage;
 use crate::types::{
-    mask_secret, BacktestReport, BestWindowReport, City, CustomAlertRule, FusedWeatherReport,
-    ProAtmosphereReport, ProviderConfigUpdate, ProviderForecast, ProviderRunStatus,
-    ProviderTelemetry, RadarFrames, RouteWeatherReport, RouteWeatherRequest,
-    SnapshotVerificationReport, SpatialWeatherGrid, TriggeredCustomAlert, TripPlanReport,
-    TripPlanRequest,
+    mask_secret, BacktestReport, BestWindowReport, City, ClimateAnomaly, CustomAlertRule,
+    FusedWeatherReport, MetarObservation, ProAtmosphereReport, ProviderConfigUpdate,
+    ProviderForecast, ProviderRunStatus, ProviderTelemetry, PwsObservation, RadarFrames,
+    RouteWeatherReport, RouteWeatherRequest, SnapshotVerificationReport, SpatialWeatherGrid,
+    TriggeredCustomAlert, TripPlanReport, TripPlanRequest,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
 use futures::stream::{FuturesUnordered, StreamExt};
+use parking_lot::Mutex;
 use reqwest::Client;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 const FRESH_CACHE_TTL_SECS: i64 = 600;
+const CLIMATE_CACHE_TTL_SECS: i64 = 86_400;
 
 pub struct WeatherEngine {
     pub client: Client,
     pub storage: Arc<Storage>,
     pub resilience: Arc<ResilienceHub>,
     pub providers: Vec<Arc<dyn WeatherProvider>>,
+    climate_cache: Mutex<HashMap<String, (i64, ClimateAnomaly)>>,
 }
 
 impl WeatherEngine {
@@ -75,7 +79,16 @@ impl WeatherEngine {
             storage: Arc::new(storage),
             resilience: Arc::new(ResilienceHub::new()),
             providers,
+            climate_cache: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn upsert_pws_observation(&self, obs: &PwsObservation) -> Result<()> {
+        self.storage.upsert_pws_observation(obs)
+    }
+
+    pub fn get_latest_pws_observation(&self, city_id: &str) -> Result<Option<PwsObservation>> {
+        self.storage.get_latest_pws_observation(city_id)
     }
 
     pub fn list_cities(&self) -> Result<Vec<City>> {
@@ -596,6 +609,7 @@ impl WeatherEngine {
                             nowcast_assimilation: None,
                             ensemble: None,
                             precip_nowcast: None,
+                            climate_anomaly: None,
                         });
                     }
                 }
@@ -621,15 +635,73 @@ impl WeatherEngine {
             return Err(anyhow!("Fusion produced empty timeline"));
         }
 
-        let (aqi_res, nws_alerts, metar_obs, ensemble, precip_nowcast) = aux_handle
+        let (aqi_res, nws_alerts, metar_obs_raw, ensemble, precip_nowcast) = aux_handle
             .await
             .unwrap_or((Err(anyhow!("aux join failed")), vec![], None, None, None));
         let aqi = aqi_res.ok();
+
+        // PWS 0 km microclimate observation (<= 60 min old) takes precedence over distant airport METAR
+        let now_utc = Utc::now().timestamp();
+        let pws_anchor = self
+            .storage
+            .get_latest_pws_observation(&resolved_city.id)
+            .ok()
+            .flatten()
+            .filter(|pws| (now_utc - pws.observed_at_utc) <= 3600 && (now_utc - pws.observed_at_utc) >= -900)
+            .map(|pws| {
+                let dew_point_c = pws.dew_point_c.or_else(|| {
+                    pws.humidity_pct
+                        .map(|rh| weather_math::dew_point_c(pws.temp_c, rh))
+                });
+                MetarObservation {
+                    icao_id: format!("PWS:{}", pws.station_name),
+                    station_name: Some(format!("{} (PWS · 0 km)", pws.station_name)),
+                    observed_at_utc: pws.observed_at_utc,
+                    temp_c: Some(pws.temp_c),
+                    dew_point_c,
+                    wind_speed_ms: pws.wind_speed_ms,
+                    wind_dir_deg: None,
+                    altimeter_hpa: pws.pressure_hpa,
+                    raw_ob: None,
+                    lat: Some(resolved_city.lat),
+                    lon: Some(resolved_city.lon),
+                    elevation_m: Some(resolved_city.elevation_m),
+                    distance_km: Some(0.0),
+                    flight_category: None,
+                    visibility_m: None,
+                }
+            });
+        let metar_obs = pws_anchor.or(metar_obs_raw);
 
         let nowcast_assimilation = metar_obs.as_ref().and_then(|metar| {
             apply_metar_nowcast_assimilation(&resolved_city, metar, &mut fusion.hourly, &mut fusion.daily)
         });
         let current = fusion.hourly[0].clone();
+
+        // 30-year ERA5 climate anomaly (cached 24h per rounded lat/lon)
+        let climate_key = format!("{:.2},{:.2}", resolved_city.lat, resolved_city.lon);
+        let cached_climate = self
+            .climate_cache
+            .lock()
+            .get(&climate_key)
+            .filter(|(ts, _)| now_utc - *ts < CLIMATE_CACHE_TTL_SECS)
+            .map(|(_, v)| v.clone());
+        let climate_anomaly = if let Some(c) = cached_climate {
+            Some(c)
+        } else {
+            let cur_mean = fusion
+                .daily
+                .first()
+                .map(|d| 0.5 * (d.temp_max + d.temp_min))
+                .unwrap_or(current.temp_c);
+            let fetched = fetch_climate_anomaly(&self.client, resolved_city.lat, resolved_city.lon, cur_mean).await;
+            if let Some(ref anom) = fetched {
+                self.climate_cache
+                    .lock()
+                    .insert(climate_key, (now_utc, anom.clone()));
+            }
+            fetched
+        };
 
         let mut all_alerts = nws_alerts;
         for pf in &collected {
@@ -641,7 +713,7 @@ impl WeatherEngine {
 
         let final_report = FusedWeatherReport {
             city: resolved_city,
-            fetched_at_utc: Utc::now().timestamp(),
+            fetched_at_utc: now_utc,
             is_partial: false,
             active_source_count: collected.len(),
             total_enabled_sources: total_enabled,
@@ -659,6 +731,7 @@ impl WeatherEngine {
             nowcast_assimilation,
             ensemble,
             precip_nowcast,
+            climate_anomaly,
         };
 
         if let Some(ref mut cb) = on_progress {

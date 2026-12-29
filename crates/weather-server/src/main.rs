@@ -1,14 +1,15 @@
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 mod card;
+mod feeds;
 mod metrics;
+mod middleware;
 mod mqtt;
 mod openapi;
 
 use axum::{
-    extract::{Path, Query, Request, State},
+    extract::{Path, Query, State},
     http::{header, HeaderValue, Method, StatusCode},
-    middleware::{self, Next},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -152,35 +153,6 @@ fn default_card_units() -> String {
     "metric".to_string()
 }
 
-#[derive(Clone)]
-struct AdminToken(Option<String>);
-
-/// Optional Bearer token guard driven by `AdminToken` extension (`AETHERCAST_ADMIN_TOKEN`).
-async fn admin_auth_middleware(req: Request, next: Next) -> Response {
-    let expected = req
-        .extensions()
-        .get::<AdminToken>()
-        .and_then(|t| t.0.as_deref())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if let Some(expected_tok) = expected {
-        let auth_ok = req
-            .headers()
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .map(|h| h == format!("Bearer {expected_tok}"))
-            .unwrap_or(false);
-        if !auth_ok {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "error": "Unauthorized: set Authorization: Bearer <AETHERCAST_ADMIN_TOKEN>" })),
-            )
-                .into_response();
-        }
-    }
-    next.run(req).await
-}
-
 fn build_cors_layer() -> CorsLayer {
     let origins_raw = std::env::var("CORS_ORIGINS").unwrap_or_else(|_| {
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8787,http://127.0.0.1:8787,tauri://localhost,http://tauri.localhost".to_string()
@@ -209,6 +181,19 @@ fn build_router(
     admin_token: Option<String>,
     static_dir: Option<PathBuf>,
 ) -> Router {
+    let rate_limit_rpm: u32 = std::env::var("AETHERCAST_RATE_LIMIT_RPM")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(120);
+    build_router_with_limits(engine, admin_token, static_dir, rate_limit_rpm)
+}
+
+fn build_router_with_limits(
+    engine: Arc<WeatherEngine>,
+    admin_token: Option<String>,
+    static_dir: Option<PathBuf>,
+    rate_limit_rpm: u32,
+) -> Router {
     let cors = build_cors_layer();
 
     // Read-only public routes
@@ -230,6 +215,9 @@ fn build_router(
         .route("/planner/route", post(plan_route_weather))
         .route("/telemetry", get(get_telemetry))
         .route("/alerts/rules", get(list_alert_rules))
+        .route("/alerts/{city_id}", get(feeds::get_alerts_atom))
+        .route("/calendar/{city_id}", get(feeds::get_calendar_ics))
+        .route("/pws/{city_id}", get(feeds::get_pws_latest))
         .route("/metrics", get(get_metrics))
         .route("/card/{city_id}", get(get_weather_card))
         .route("/ha/weather/{city_id}", get(get_ha_weather))
@@ -248,16 +236,21 @@ fn build_router(
         .route("/alerts/rules", post(upsert_alert_rule))
         .route("/alerts/rules/{id}", delete(delete_alert_rule))
         .route("/alerts/test-webhook", post(test_webhook))
+        .route("/pws/observe", post(feeds::ingest_pws_observe))
         .route("/config/import", post(import_config))
-        .layer(middleware::from_fn(admin_auth_middleware))
-        .layer(axum::Extension(AdminToken(admin_token)));
+        .layer(axum::middleware::from_fn(middleware::admin_auth_middleware))
+        .layer(axum::Extension(middleware::AdminToken(admin_token)));
 
     let api = read_routes.merge(protected_routes);
 
     let mut app = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
         .route("/metrics", get(get_metrics))
         .nest("/api", api)
         .with_state(engine)
+        .layer(axum::middleware::from_fn(middleware::rate_limit_middleware))
+        .layer(axum::Extension(middleware::RateLimiter::new(rate_limit_rpm)))
         .layer(cors)
         .layer(CompressionLayer::new());
 
@@ -303,6 +296,9 @@ async fn main() -> anyhow::Result<()> {
             .max(5);
         let cfg = SentinelConfig {
             webhook_url: bg_webhook,
+            webhook_secret: std::env::var("AETHERCAST_WEBHOOK_SECRET")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
             ntfy_topic: bg_ntfy,
             rain_prob_threshold: std::env::var("AETHERCAST_RAIN_PROB_THRESHOLD")
                 .ok()
@@ -347,6 +343,9 @@ async fn main() -> anyhow::Result<()> {
                     .ok()
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(15),
+                pws_topic: std::env::var("AETHERCAST_MQTT_PWS_TOPIC")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty()),
             };
             mqtt::spawn_mqtt_publisher(engine.clone(), cfg);
         }
@@ -366,6 +365,25 @@ async fn main() -> anyhow::Result<()> {
 
 async fn health() -> impl IntoResponse {
     Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn healthz() -> impl IntoResponse {
+    Json(json!({ "status": "ok", "service": "aethercast-weather-server", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn readyz(State(e): State<AppState>) -> Response {
+    match e.list_cities() {
+        Ok(cities) => (
+            StatusCode::OK,
+            Json(json!({ "status": "ready", "cities": cities.len(), "version": env!("CARGO_PKG_VERSION") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "not_ready", "error": err.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn get_openapi_spec() -> impl IntoResponse {
@@ -806,6 +824,7 @@ mod http_tests {
 
     #[tokio::test]
     async fn test_health_and_cities_endpoints() {
+        use axum::http::Request;
         let app = test_app(None);
         let resp = app
             .clone()
@@ -829,6 +848,7 @@ mod http_tests {
 
     #[tokio::test]
     async fn test_admin_bearer_auth_guard() {
+        use axum::http::Request;
         let app = test_app(Some("secret-tok"));
         let unauth = app
             .clone()
@@ -851,6 +871,7 @@ mod http_tests {
 
     #[tokio::test]
     async fn test_openapi_docs_and_config_backup_round_trip() {
+        use axum::http::Request;
         let app = test_app(Some("tok"));
 
         let spec_resp = app
@@ -924,5 +945,80 @@ mod http_tests {
         let imp: serde_json::Value = serde_json::from_slice(&imp_bytes).unwrap();
         assert_eq!(imp["ok"], true);
         assert!(imp["imported_cities"].as_u64().unwrap() >= 4);
+    }
+
+    #[tokio::test]
+    async fn test_probes_pws_roundtrip_and_feeds() {
+        use axum::http::Request;
+        let engine = Arc::new(WeatherEngine::new_in_memory().expect("in-memory engine"));
+        let app = build_router_with_limits(engine.clone(), Some("tok".into()), None, 100);
+
+        let hz = app
+            .clone()
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(hz.status(), StatusCode::OK);
+
+        let rz = app
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(rz.status(), StatusCode::OK);
+
+        // Unauthenticated PWS push rejected when admin token is set
+        let pws_unauth = app
+            .clone()
+            .oneshot(
+                Request::post("/api/pws/observe")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"city_id":"city-london","temp_c":11.5}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pws_unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // Authenticated Ecowitt imperial PWS push normalized and stored
+        let pws_ok = app
+            .clone()
+            .oneshot(
+                Request::post("/api/pws/observe")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, "Bearer tok")
+                    .body(Body::from(
+                        r#"{"city_id":"city-london","station_name":"Roof-1","tempf":59.0,"humidity":70,"windspeedmph":5.0,"baromrelin":29.92}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pws_ok.status(), StatusCode::OK);
+
+        let pws_get = app
+            .clone()
+            .oneshot(Request::get("/api/pws/city-london").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(pws_get.status(), StatusCode::OK);
+        let pws_json: serde_json::Value =
+            serde_json::from_slice(&pws_get.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(pws_json["observation"]["station_name"], "Roof-1");
+        assert!((pws_json["observation"]["temp_c"].as_f64().unwrap() - 15.0).abs() < 0.2);
+
+        // Verify .ics and Atom XML routes exist and are registered in OpenAPI
+        let spec_resp = app
+            .oneshot(Request::get("/api/openapi.json").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let spec: serde_json::Value =
+            serde_json::from_slice(&spec_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert!(spec["paths"]["/healthz"].is_object());
+        assert!(spec["paths"]["/readyz"].is_object());
+        assert!(spec["paths"]["/api/pws/observe"].is_object());
+        assert!(spec["paths"]["/api/pws/{city_id}"].is_object());
+        assert!(spec["paths"]["/api/calendar/{city_id}"].is_object());
+        assert!(spec["paths"]["/api/alerts/{city_id}"].is_object());
     }
 }

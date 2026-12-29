@@ -30,6 +30,8 @@ export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
   if (metar.temp_c == null) return null;
   const obsTemp = metar.temp_c;
   const isAssimilated = Boolean(assimilation?.applied);
+  const isPws = metar.icao_id.startsWith('PWS:');
+  const pwsName = isPws ? metar.icao_id.slice(4) || 'Home' : '';
 
   const modelRows = [
     {
@@ -68,11 +70,23 @@ export const MetarTruthCard: React.FC<MetarTruthCardProps> = ({
 
   return (
     <div className="glass-card rounded-2xl px-4 py-3 border border-emerald-500/25 min-w-[260px]">
-      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-400 font-semibold">
-        <span className="flex items-center gap-1.5">
-          <Plane className="w-3.5 h-3.5" />
-          METAR {lang === 'zh' ? '地面站实测' : 'Airport Truth'} ({metar.icao_id})
-        </span>
+      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+        {isPws ? (
+          <span
+            data-testid="pws-microclimate-badge"
+            className="flex items-center gap-1.5 text-teal-300"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {lang === 'zh'
+              ? `PWS 0 km 个人气象站微气候 (${pwsName})`
+              : `PWS 0 km Microclimate (${pwsName})`}
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 text-emerald-400">
+            <Plane className="w-3.5 h-3.5" />
+            METAR {lang === 'zh' ? '地面站实测' : 'Airport Truth'} ({metar.icao_id})
+          </span>
+        )}
         <span className="tabular-nums text-slate-400">
           {formatLocalTime(metar.observed_at_utc, tz)}
         </span>

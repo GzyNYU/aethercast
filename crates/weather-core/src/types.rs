@@ -306,6 +306,47 @@ pub struct BestWindowReport {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoundingIndices {
+    pub cape_j_kg: f64,
+    pub cin_j_kg: f64,
+    pub lfc_hpa: Option<f64>,
+    pub el_hpa: Option<f64>,
+    pub lifted_index: f64,
+    pub k_index: f64,
+    pub shear_0_1km_ms: f64,
+    pub shear_0_6km_ms: f64,
+    pub srh_0_3km_m2s2: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClimateAnomaly {
+    pub normal_mean_c: f64,
+    pub delta_c: f64,
+    pub percentile: f64,
+    pub baseline_years: u16,
+    pub label_en: String,
+    pub label_zh: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PwsObservation {
+    pub city_id: String,
+    pub station_name: String,
+    pub observed_at_utc: i64,
+    pub temp_c: f64,
+    #[serde(default)]
+    pub dew_point_c: Option<f64>,
+    #[serde(default)]
+    pub humidity_pct: Option<f64>,
+    #[serde(default)]
+    pub wind_speed_ms: Option<f64>,
+    #[serde(default)]
+    pub pressure_hpa: Option<f64>,
+    #[serde(default)]
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProAtmosphereReport {
     pub city_id: String,
     pub city_name: String,
@@ -329,6 +370,8 @@ pub struct ProAtmosphereReport {
     pub marine: Option<MarineSnapshot>,
     #[serde(default)]
     pub space_weather: Option<SpaceWeatherSnapshot>,
+    #[serde(default)]
+    pub sounding_indices: Option<SoundingIndices>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -420,6 +463,10 @@ pub struct FusedHourlyPoint {
     pub humidity_pct: f64,
     pub pressure_hpa: f64,
     pub wind_speed_ms: f64,
+    #[serde(default)]
+    pub wind_p10_ms: f64,
+    #[serde(default)]
+    pub wind_p90_ms: f64,
     pub wind_dir_deg: f64,
     pub wind_dir_consensus: f64,
     pub precip_mm: f64,
@@ -551,6 +598,8 @@ pub struct FusedWeatherReport {
     pub ensemble: Option<EnsembleSnapshot>,
     #[serde(default)]
     pub precip_nowcast: Option<PrecipNowcastSummary>,
+    #[serde(default)]
+    pub climate_anomaly: Option<ClimateAnomaly>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

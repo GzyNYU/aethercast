@@ -150,6 +150,26 @@ pub async fn fetch_pro_atmosphere(
     let star_score = weather_math::stargazing_score(cloud_low, cloud_mid, cloud_high, rh, wind_10m, pop);
     let moon_pct = weather_math::moon_illumination_pct(now_utc);
 
+    let s_p: Vec<f64> = sounding.iter().map(|l| l.pressure_hpa as f64).collect();
+    let s_t: Vec<f64> = sounding.iter().map(|l| l.temp_c).collect();
+    let s_td: Vec<f64> = sounding.iter().map(|l| l.dew_point_c).collect();
+    let s_h: Vec<f64> = sounding.iter().map(|l| l.height_m).collect();
+    let s_w: Vec<f64> = sounding.iter().map(|l| l.wind_speed_ms).collect();
+    let s_d: Vec<f64> = sounding.iter().map(|l| l.wind_dir_deg).collect();
+    let idx = weather_math::compute_sounding_indices(&s_p, &s_t, &s_td, &s_h, &s_w, &s_d);
+    let eff_cape = cape.max(idx.cape_j_kg).round();
+    let sounding_indices = Some(crate::types::SoundingIndices {
+        cape_j_kg: idx.cape_j_kg,
+        cin_j_kg: idx.cin_j_kg,
+        lfc_hpa: idx.lfc_hpa,
+        el_hpa: idx.el_hpa,
+        lifted_index: idx.lifted_index,
+        k_index: idx.k_index,
+        shear_0_1km_ms: idx.shear_0_1km_ms,
+        shear_0_6km_ms: idx.shear_0_6km_ms,
+        srh_0_3km_m2s2: idx.srh_0_3km_m2s2,
+    });
+
     Ok(ProAtmosphereReport {
         city_id: city.id.clone(),
         city_name: city.name.clone(),
@@ -161,7 +181,7 @@ pub async fn fetch_pro_atmosphere(
         surface_dew_point_c: (surface_td * 10.0).round() / 10.0,
         lcl_cloud_base_m: lcl_m,
         freezing_level_m: freezing_m.round(),
-        cape_j_kg: cape.round(),
+        cape_j_kg: eff_cape,
         visibility_m: visibility_m.round(),
         flight_category: flt_cat,
         cloud_low_pct: cloud_low.round(),
@@ -172,6 +192,7 @@ pub async fn fetch_pro_atmosphere(
         sounding,
         marine,
         space_weather,
+        sounding_indices,
     })
 }
 

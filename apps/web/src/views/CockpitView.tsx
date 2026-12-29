@@ -159,6 +159,24 @@ export const CockpitView: React.FC = () => {
                   {lang === 'zh' ? '24h 谐波已校准' : '24h Harmonic Calibrated'}
                 </span>
               )}
+              {report.climate_anomaly && (
+                <span
+                  data-testid="climate-anomaly-pill"
+                  className={`text-[11px] px-2.5 py-0.5 rounded-full border tabular-nums ${
+                    report.climate_anomaly.delta_c >= 1.5
+                      ? 'bg-orange-500/15 text-orange-300 border-orange-400/35'
+                      : report.climate_anomaly.delta_c <= -1.5
+                      ? 'bg-sky-500/15 text-sky-300 border-sky-400/35'
+                      : 'bg-emerald-500/12 text-emerald-300 border-emerald-400/30'
+                  }`}
+                >
+                  {report.climate_anomaly.delta_c >= 0 ? '+' : ''}
+                  {report.climate_anomaly.delta_c.toFixed(1)}°C{' '}
+                  {lang === 'zh'
+                    ? `vs ${report.climate_anomaly.baseline_years}年常年 · ${Math.round(report.climate_anomaly.percentile)}%分位`
+                    : `vs ${report.climate_anomaly.baseline_years}y norm · ${Math.round(report.climate_anomaly.percentile)}th %ile`}
+                </span>
+              )}
               <button
                 onClick={() => setSelectedAuditHour(cur)}
                 className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full border cursor-pointer hover:brightness-110 transition-all tabular-nums ${consensusBadgeColor}`}

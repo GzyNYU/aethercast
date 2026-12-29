@@ -17,7 +17,7 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 #[cfg(desktop)]
 use tauri_plugin_updater::UpdaterExt;
 use weather_core::types::{
-    BacktestReport, City, CustomAlertRule, FusedWeatherReport, ProAtmosphereReport,
+    BacktestReport, BestWindowReport, City, CustomAlertRule, FusedWeatherReport, ProAtmosphereReport,
     ProviderConfigUpdate, ProviderTelemetry, RadarFrames, RouteWeatherReport, RouteWeatherRequest,
     SnapshotVerificationReport, SpatialWeatherGrid, TripPlanReport, TripPlanRequest,
 };
@@ -412,6 +412,20 @@ async fn get_pro_atmosphere(
     city_id: String,
 ) -> Result<ProAtmosphereReport, String> {
     engine.get_pro_atmosphere(&city_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn find_best_weather_windows(
+    engine: State<'_, EngineState>,
+    city_id: String,
+    activity: String,
+    hours: u8,
+    days: u8,
+) -> Result<BestWindowReport, String> {
+    engine
+        .find_best_weather_windows(&city_id, &activity, hours, days)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -874,6 +888,7 @@ pub fn run() {
             get_spatial_field,
             plan_route_weather,
             get_pro_atmosphere,
+            find_best_weather_windows,
             get_telemetry,
             update_provider_config,
             clear_cache,

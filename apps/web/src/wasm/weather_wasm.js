@@ -13,6 +13,45 @@ export function wasm_aurora_visibility_pct(lat_deg, kp_index) {
 }
 
 /**
+ * @param {Float64Array | number[]} p_hpa
+ * @param {Float64Array | number[]} t_c
+ * @param {Float64Array | number[]} td_c
+ * @param {Float64Array | number[]} height_m
+ * @param {Float64Array | number[]} wind_ms
+ * @param {Float64Array | number[]} wind_dir_deg
+ * @returns {Float64Array}
+ */
+export function wasm_compute_sounding_indices(p_hpa, t_c, td_c, height_m, wind_ms, wind_dir_deg) {
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
+    try {
+        ptr0 = passArrayF64ToWasm0(p_hpa, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(t_c, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArrayF64ToWasm0(td_c, wasm.__wbindgen_malloc);
+        len2 = WASM_VECTOR_LEN;
+        ptr3 = passArrayF64ToWasm0(height_m, wasm.__wbindgen_malloc);
+        len3 = WASM_VECTOR_LEN;
+        ptr4 = passArrayF64ToWasm0(wind_ms, wasm.__wbindgen_malloc);
+        len4 = WASM_VECTOR_LEN;
+        ptr5 = passArrayF64ToWasm0(wind_dir_deg, wasm.__wbindgen_malloc);
+        len5 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 8, 8); }
+        if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 8, 8); }
+        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+        throw e;
+    }
+    const ret = wasm.wasm_compute_sounding_indices(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
+}
+
+/**
  * @param {number} center
  * @param {number} raw_p10
  * @param {number} raw_p90
@@ -156,12 +195,44 @@ export function wasm_minutely15_peak_mm_h(precip_mm) {
 }
 
 /**
+ * @param {number} temp_c
+ * @param {number} pressure_hpa
+ * @returns {number}
+ */
+export function wasm_moist_adiabat_dt_dlnp(temp_c, pressure_hpa) {
+    const ret = wasm.wasm_moist_adiabat_dt_dlnp(temp_c, pressure_hpa);
+    return ret;
+}
+
+/**
  * @param {number} unix_ts
  * @returns {number}
  */
 export function wasm_moon_illumination_pct(unix_ts) {
     const ret = wasm.wasm_moon_illumination_pct(unix_ts);
     return ret;
+}
+
+/**
+ * @param {number} obs_temp_c
+ * @param {number} pred_temp_c
+ * @param {number} obs_td_c
+ * @param {number} pred_td_c
+ * @param {number} obs_wind_ms
+ * @param {number} pred_wind_ms
+ * @param {number} obs_press_hpa
+ * @param {number} pred_press_hpa
+ * @param {number} obs_age_min
+ * @param {number} dist_km
+ * @param {number} station_elev_m
+ * @param {number} city_elev_m
+ * @returns {Float64Array}
+ */
+export function wasm_multi_var_nowcast_deltas(obs_temp_c, pred_temp_c, obs_td_c, pred_td_c, obs_wind_ms, pred_wind_ms, obs_press_hpa, pred_press_hpa, obs_age_min, dist_km, station_elev_m, city_elev_m) {
+    const ret = wasm.wasm_multi_var_nowcast_deltas(obs_temp_c, pred_temp_c, obs_td_c, pred_td_c, obs_wind_ms, pred_wind_ms, obs_press_hpa, pred_press_hpa, obs_age_min, dist_km, station_elev_m, city_elev_m);
+    var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v1;
 }
 
 /**
@@ -190,6 +261,26 @@ export function wasm_quantile(vals, p) {
     const ptr0 = passArrayF64ToWasm0(vals, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.wasm_quantile(ptr0, len0, val2);
+    return ret;
+}
+
+/**
+ * @param {number} temp_c
+ * @param {number} dew_point_c
+ * @returns {number}
+ */
+export function wasm_rh_from_temp_dewpoint(temp_c, dew_point_c) {
+    const ret = wasm.wasm_rh_from_temp_dewpoint(temp_c, dew_point_c);
+    return ret;
+}
+
+/**
+ * @param {number} temp_c
+ * @param {number} pressure_hpa
+ * @returns {number}
+ */
+export function wasm_sat_mixing_ratio_g_kg(temp_c, pressure_hpa) {
+    const ret = wasm.wasm_sat_mixing_ratio_g_kg(temp_c, pressure_hpa);
     return ret;
 }
 

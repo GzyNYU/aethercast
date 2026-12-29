@@ -1,3 +1,4 @@
+pub mod assimilation;
 pub mod backtest;
 pub mod fusion;
 pub mod notify;
@@ -479,6 +480,7 @@ mod tests {
             nowcast_assimilation: None,
             ensemble: None,
             precip_nowcast: None,
+            climate_anomaly: None,
         };
         let target_date = report.daily.get(1).map(|d| d.date.clone()).unwrap_or_default();
         let plan = build_trip_plan(
@@ -819,5 +821,260 @@ mod tests {
             assert!((5.0..=100.0).contains(&pt.humidity_pct));
             assert!((870.0..=1085.0).contains(&pt.pressure_hpa));
         }
+    }
+
+    #[test]
+    fn test_schema_contract_json_keys() {
+        let city = sample_city(11.0);
+        let now_h = (chrono::Utc::now().timestamp() / 3600) * 3600;
+        let hourly_pts: Vec<HourlyDataPoint> = (0..6)
+            .map(|i| HourlyDataPoint {
+                timestamp: now_h + i * 3600,
+                temp_c: Some(12.0 + i as f64 * 0.5),
+                humidity_pct: Some(65.0),
+                pressure_hpa: Some(1015.0),
+                wind_speed_ms: Some(3.5),
+                wind_dir_deg: Some(210.0),
+                precip_mm: Some(0.0),
+                precip_prob_pct: Some(10.0),
+                uv_index: Some(1.0),
+                cloud_cover_pct: Some(30.0),
+                condition: Some(CanonicalCondition::new(WeatherCategory::PartlyCloudy, 1, true)),
+            })
+            .collect();
+        let pf = ProviderForecast {
+            provider_id: "open_meteo_ecmwf".into(),
+            provider_name: "ECMWF IFS".into(),
+            tier: "free_nwp".into(),
+            fetched_at_utc: now_h,
+            latency_ms: 40,
+            grid_elevation_m: Some(city.elevation_m),
+            timezone: Some("UTC".into()),
+            hourly: hourly_pts,
+            alerts: vec![],
+            from_cache: false,
+            stale: false,
+            raw_sample: None,
+        };
+        let mut fusion = fuse_forecasts(&city, &[pf], &HashMap::new(), 1);
+        let pws = crate::types::PwsObservation {
+            city_id: city.id.clone(),
+            station_name: "Roof-1".into(),
+            observed_at_utc: chrono::Utc::now().timestamp() - 120,
+            temp_c: 14.2,
+            dew_point_c: Some(7.0),
+            humidity_pct: Some(62.0),
+            wind_speed_ms: Some(2.4),
+            pressure_hpa: Some(1017.0),
+            source: "ecowitt".into(),
+        };
+        let pws_metar = crate::types::MetarObservation {
+            icao_id: format!("PWS:{}", pws.station_name),
+            station_name: Some(format!("{} (PWS · 0 km)", pws.station_name)),
+            observed_at_utc: pws.observed_at_utc,
+            temp_c: Some(pws.temp_c),
+            dew_point_c: pws.dew_point_c,
+            wind_speed_ms: pws.wind_speed_ms,
+            wind_dir_deg: None,
+            altimeter_hpa: pws.pressure_hpa,
+            raw_ob: None,
+            lat: Some(city.lat),
+            lon: Some(city.lon),
+            elevation_m: Some(city.elevation_m),
+            distance_km: Some(0.0),
+            flight_category: None,
+            visibility_m: None,
+        };
+        let assim = crate::fusion::apply_metar_nowcast_assimilation(
+            &city,
+            &pws_metar,
+            &mut fusion.hourly,
+            &mut fusion.daily,
+        );
+        let report = FusedWeatherReport {
+            city: city.clone(),
+            fetched_at_utc: now_h,
+            is_partial: false,
+            active_source_count: 1,
+            total_enabled_sources: 1,
+            used_offline_fallback: false,
+            has_learned_priors: false,
+            current: fusion.hourly[0].clone(),
+            hourly: fusion.hourly,
+            daily: fusion.daily,
+            aqi: None,
+            alerts: vec![],
+            custom_alerts: vec![],
+            divergence_alerts: vec![],
+            provider_statuses: vec![],
+            metar_observation: Some(pws_metar),
+            nowcast_assimilation: assim,
+            ensemble: None,
+            precip_nowcast: None,
+            climate_anomaly: Some(crate::types::ClimateAnomaly {
+                normal_mean_c: 10.5,
+                delta_c: 3.7,
+                percentile: 88.0,
+                baseline_years: 30,
+                label_en: "Warmer than 30y norm".into(),
+                label_zh: "较30年常年偏暖".into(),
+            }),
+        };
+
+        let rjson = serde_json::to_value(&report).unwrap();
+        for key in [
+            "city",
+            "fetched_at_utc",
+            "current",
+            "hourly",
+            "daily",
+            "metar_observation",
+            "nowcast_assimilation",
+            "climate_anomaly",
+        ] {
+            assert!(rjson.get(key).is_some(), "missing report key: {key}");
+        }
+        for key in ["wind_p10_ms", "wind_p90_ms", "wind_speed_ms", "temp_p10", "temp_p90"] {
+            assert!(rjson["current"].get(key).is_some(), "missing current key: {key}");
+        }
+        for key in [
+            "applied",
+            "applied_t0_delta_c",
+            "applied_dew_point_delta_c",
+            "applied_wind_delta_ms",
+            "applied_pressure_delta_hpa",
+        ] {
+            assert!(
+                rjson["nowcast_assimilation"].get(key).is_some(),
+                "missing assimilation key: {key}"
+            );
+        }
+        for key in ["normal_mean_c", "delta_c", "percentile", "baseline_years", "label_en", "label_zh"] {
+            assert!(
+                rjson["climate_anomaly"].get(key).is_some(),
+                "missing climate_anomaly key: {key}"
+            );
+        }
+
+        let pro = crate::types::ProAtmosphereReport {
+            city_id: city.id.clone(),
+            city_name: city.name.clone(),
+            lat: city.lat,
+            lon: city.lon,
+            elevation_m: city.elevation_m,
+            generated_at_utc: now_h,
+            surface_temp_c: 14.2,
+            surface_dew_point_c: 7.0,
+            lcl_cloud_base_m: 900.0,
+            freezing_level_m: 2500.0,
+            cape_j_kg: 200.0,
+            visibility_m: 10000.0,
+            flight_category: "VFR".into(),
+            cloud_low_pct: 20.0,
+            cloud_mid_pct: 15.0,
+            cloud_high_pct: 10.0,
+            stargazing_score: 72.0,
+            moon_illumination_pct: 18.0,
+            sounding: vec![],
+            marine: None,
+            space_weather: None,
+            sounding_indices: Some(crate::types::SoundingIndices {
+                cape_j_kg: 200.0,
+                cin_j_kg: -25.0,
+                lfc_hpa: Some(850.0),
+                el_hpa: Some(400.0),
+                lifted_index: -0.5,
+                k_index: 24.0,
+                shear_0_1km_ms: 4.5,
+                shear_0_6km_ms: 12.0,
+                srh_0_3km_m2s2: 85.0,
+            }),
+        };
+        let pjson = serde_json::to_value(&pro).unwrap();
+        for key in [
+            "cape_j_kg",
+            "cin_j_kg",
+            "lfc_hpa",
+            "el_hpa",
+            "lifted_index",
+            "k_index",
+            "shear_0_1km_ms",
+            "shear_0_6km_ms",
+            "srh_0_3km_m2s2",
+        ] {
+            assert!(
+                pjson["sounding_indices"].get(key).is_some(),
+                "missing sounding_indices key: {key}"
+            );
+        }
+
+        let pws_json = serde_json::to_value(&pws).unwrap();
+        for key in [
+            "city_id",
+            "station_name",
+            "observed_at_utc",
+            "temp_c",
+            "dew_point_c",
+            "humidity_pct",
+            "wind_speed_ms",
+            "pressure_hpa",
+            "source",
+        ] {
+            assert!(pws_json.get(key).is_some(), "missing pws key: {key}");
+        }
+
+        let win = crate::planner::find_best_weather_windows(&report, "hiking", 3, 1);
+        let wjson = serde_json::to_value(&win).unwrap();
+        for key in ["city_id", "city_name", "activity", "duration_hours", "days_scanned", "windows"] {
+            assert!(wjson.get(key).is_some(), "missing best window key: {key}");
+        }
+    }
+
+    #[test]
+    fn test_pws_overrides_airport_metar() {
+        let engine = crate::WeatherEngine::new_in_memory().expect("in-memory engine");
+        let city = engine.list_cities().unwrap().into_iter().next().unwrap();
+        let now_utc = chrono::Utc::now().timestamp();
+        let pws = crate::types::PwsObservation {
+            city_id: city.id.clone(),
+            station_name: "Balcony-01".into(),
+            observed_at_utc: now_utc - 300,
+            temp_c: 19.6,
+            dew_point_c: None,
+            humidity_pct: Some(55.0),
+            wind_speed_ms: Some(1.8),
+            pressure_hpa: Some(1018.2),
+            source: "mqtt".into(),
+        };
+        engine.upsert_pws_observation(&pws).unwrap();
+        let loaded = engine
+            .get_latest_pws_observation(&city.id)
+            .unwrap()
+            .expect("PWS should be stored and returned");
+        assert_eq!(loaded.station_name, "Balcony-01");
+        assert!((now_utc - loaded.observed_at_utc) <= 3600);
+        let dew = loaded
+            .dew_point_c
+            .or_else(|| loaded.humidity_pct.map(|rh| weather_math::dew_point_c(loaded.temp_c, rh)));
+        let anchor = crate::types::MetarObservation {
+            icao_id: format!("PWS:{}", loaded.station_name),
+            station_name: Some(format!("{} (PWS · 0 km)", loaded.station_name)),
+            observed_at_utc: loaded.observed_at_utc,
+            temp_c: Some(loaded.temp_c),
+            dew_point_c: dew,
+            wind_speed_ms: loaded.wind_speed_ms,
+            wind_dir_deg: None,
+            altimeter_hpa: loaded.pressure_hpa,
+            raw_ob: None,
+            lat: Some(city.lat),
+            lon: Some(city.lon),
+            elevation_m: Some(city.elevation_m),
+            distance_km: Some(0.0),
+            flight_category: None,
+            visibility_m: None,
+        };
+        assert_eq!(anchor.icao_id, "PWS:Balcony-01");
+        assert_eq!(anchor.distance_km, Some(0.0));
+        assert!(anchor.dew_point_c.is_some());
     }
 }

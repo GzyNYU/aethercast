@@ -1,9 +1,9 @@
 use anyhow::Result;
 use axum::{
     extract::State,
-    http::StatusCode,
+    http::{header, HeaderMap, StatusCode},
     routing::{get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -216,6 +216,35 @@ fn tools_schema() -> Value {
                         "days": { "type": "integer", "minimum": 1, "maximum": 7, "default": 5 }
                     },
                     "required": ["query"]
+                }
+            },
+            {
+                "name": "compare_cities_weather",
+                "description": "Compare 2 to 5 global cities side-by-side with fused temperatures, P10–P90 uncertainty ranges, precipitation probabilities, wind speeds, model consensus scores, and multi-day outlooks.",
+                "annotations": {
+                    "title": "Compare Cities Weather",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": true
+                },
+                "_meta": {
+                    "ui": { "resourceUri": UI_CARD_URI },
+                    "ui/resourceUri": UI_CARD_URI
+                },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "cities": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "minItems": 2,
+                            "maxItems": 5,
+                            "description": "2 to 5 city or place names to compare"
+                        },
+                        "days": { "type": "integer", "minimum": 1, "maximum": 7, "default": 5 }
+                    },
+                    "required": ["cities"]
                 }
             }
         ]
@@ -560,18 +589,162 @@ async fn dispatch_tool(engine: &WeatherEngine, name: &str, args: &Value) -> Resu
             }
             Ok(val)
         }
+        "compare_cities_weather" => {
+            let cities_raw = args
+                .get("cities")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| anyhow::anyhow!("Missing required argument: cities (array of 2-5 names)"))?;
+            let queries: Vec<&str> = cities_raw
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .take(5)
+                .collect();
+            if queries.len() < 2 {
+                return Err(anyhow::anyhow!("compare_cities_weather requires between 2 and 5 cities"));
+            }
+            let days = args.get("days").and_then(|v| v.as_u64()).unwrap_or(5).clamp(1, 7) as u8;
+            let mut entries = Vec::with_capacity(queries.len());
+            for q in queries {
+                let city = engine
+                    .search_cities(q, "en")
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("City not found: {q}"))?;
+                let rep = engine
+                    .fetch_fused_weather(&city, days, false, None::<fn(_)>)
+                    .await?;
+                entries.push(json!({
+                    "name": rep.city.name,
+                    "country": rep.city.country,
+                    "temp_c": rep.current.temp_c,
+                    "p10_c": rep.current.temp_p10,
+                    "p90_c": rep.current.temp_p90,
+                    "feels_like_c": rep.current.feels_like_c,
+                    "wind_speed_ms": rep.current.wind_speed_ms,
+                    "precip_prob_pct": rep.current.precip_prob_pct,
+                    "consensus_score": rep.current.consensus_score,
+                    "condition": rep.current.condition.label_en,
+                    "daily": rep.daily.iter().take(5).collect::<Vec<_>>(),
+                }));
+            }
+            let warmest_city = entries
+                .iter()
+                .max_by(|a, b| {
+                    a["temp_c"]
+                        .as_f64()
+                        .unwrap_or(f64::NEG_INFINITY)
+                        .total_cmp(&b["temp_c"].as_f64().unwrap_or(f64::NEG_INFINITY))
+                })
+                .and_then(|v| v["name"].as_str())
+                .unwrap_or("");
+            let driest_city = entries
+                .iter()
+                .min_by(|a, b| {
+                    a["precip_prob_pct"]
+                        .as_f64()
+                        .unwrap_or(f64::INFINITY)
+                        .total_cmp(&b["precip_prob_pct"].as_f64().unwrap_or(f64::INFINITY))
+                })
+                .and_then(|v| v["name"].as_str())
+                .unwrap_or("");
+            Ok(json!({
+                "kind": "compare_cities",
+                "days": days,
+                "warmest_city": warmest_city,
+                "driest_city": driest_city,
+                "cities": entries,
+            }))
+        }
         other => Err(anyhow::anyhow!("Unknown tool: {other}")),
     }
 }
 
+#[derive(Clone)]
+struct McpHttpConfig {
+    bearer_token: Option<String>,
+    allowed_origins: Vec<String>,
+}
+
+fn is_origin_allowed(origin: &str, extra_allowed: &[String]) -> bool {
+    let trimmed = origin.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if extra_allowed.iter().any(|a| a.eq_ignore_ascii_case(trimmed)) {
+        return true;
+    }
+    for prefix in [
+        "http://localhost",
+        "https://localhost",
+        "http://127.0.0.1",
+        "https://127.0.0.1",
+        "http://[::1]",
+        "https://[::1]",
+    ] {
+        if lowered == prefix || lowered.starts_with(&format!("{prefix}:")) {
+            return true;
+        }
+    }
+    false
+}
+
+fn validate_mcp_http_headers(
+    headers: &HeaderMap,
+    cfg: &McpHttpConfig,
+) -> std::result::Result<(), (StatusCode, &'static str)> {
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        if !is_origin_allowed(origin, &cfg.allowed_origins) {
+            return Err((StatusCode::FORBIDDEN, "Forbidden Origin for MCP HTTP endpoint"));
+        }
+    }
+    if let Some(ref token) = cfg.bearer_token {
+        let ok = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|h| h == format!("Bearer {token}"));
+        if !ok {
+            return Err((StatusCode::UNAUTHORIZED, "Unauthorized: invalid or missing Bearer token"));
+        }
+    }
+    Ok(())
+}
+
 async fn http_mcp_handler(
     State(engine): State<Arc<WeatherEngine>>,
+    Extension(cfg): Extension<McpHttpConfig>,
+    headers: HeaderMap,
     Json(req): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
+    if let Err((status, msg)) = validate_mcp_http_headers(&headers, &cfg) {
+        return (status, Json(json!({ "error": msg })));
+    }
     match handle_request(&engine, &req).await {
         Some(resp) => (StatusCode::OK, Json(resp)),
         None => (StatusCode::ACCEPTED, Json(json!({ "ok": true }))),
     }
+}
+
+fn build_mcp_router(engine: Arc<WeatherEngine>, bearer_token: Option<String>) -> Router {
+    let allowed_origins = std::env::var("AETHERCAST_MCP_ALLOWED_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    let cfg = McpHttpConfig {
+        bearer_token: bearer_token.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        allowed_origins,
+    };
+    Router::new()
+        .route("/health", get(|| async { Json(json!({ "ok": true, "server": "aethercast-mcp", "version": env!("CARGO_PKG_VERSION") })) }))
+        .route("/mcp", post(http_mcp_handler))
+        .layer(Extension(cfg))
+        .with_state(engine)
 }
 
 #[tokio::main]
@@ -583,10 +756,8 @@ async fn main() -> Result<()> {
     if let Some(pos) = args.iter().position(|a| a == "--http") {
         let addr_str = args.get(pos + 1).map(String::as_str).unwrap_or("127.0.0.1:8788");
         let addr: SocketAddr = addr_str.parse()?;
-        let app = Router::new()
-            .route("/health", get(|| async { Json(json!({ "ok": true, "server": "aethercast-mcp", "version": env!("CARGO_PKG_VERSION") })) }))
-            .route("/mcp", post(http_mcp_handler))
-            .with_state(engine);
+        let token = std::env::var("AETHERCAST_MCP_TOKEN").ok();
+        let app = build_mcp_router(engine, token);
         let listener = tokio::net::TcpListener::bind(addr).await?;
         eprintln!("aethercast-mcp Streamable HTTP listening on http://{addr}/mcp");
         axum::serve(listener, app).await?;
@@ -641,9 +812,14 @@ mod tests {
             .await
             .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 6);
+        assert_eq!(tools.len(), 7);
         assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], UI_CARD_URI);
         assert!(tools.iter().any(|t| t["name"] == "find_best_weather_window"));
+        let cmp_tool = tools
+            .iter()
+            .find(|t| t["name"] == "compare_cities_weather")
+            .expect("compare_cities_weather tool missing");
+        assert_eq!(cmp_tool["_meta"]["ui"]["resourceUri"], UI_CARD_URI);
         for tool in tools {
             assert_eq!(tool["annotations"]["readOnlyHint"], true);
             assert_eq!(tool["annotations"]["destructiveHint"], false);
@@ -691,5 +867,39 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(bad["result"]["isError"], true);
+    }
+
+    #[test]
+    fn test_mcp_http_origin_and_bearer_guard() {
+        let cfg = McpHttpConfig {
+            bearer_token: Some("topsecret".into()),
+            allowed_origins: vec!["https://trusted.example".into()],
+        };
+
+        // Disallowed Origin -> 403
+        let mut h_evil = HeaderMap::new();
+        h_evil.insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+        h_evil.insert(header::AUTHORIZATION, "Bearer topsecret".parse().unwrap());
+        assert_eq!(validate_mcp_http_headers(&h_evil, &cfg).unwrap_err().0, StatusCode::FORBIDDEN);
+
+        // Allowed localhost Origin but missing Bearer -> 401
+        let mut h_unauth = HeaderMap::new();
+        h_unauth.insert(header::ORIGIN, "http://127.0.0.1:5173".parse().unwrap());
+        assert_eq!(
+            validate_mcp_http_headers(&h_unauth, &cfg).unwrap_err().0,
+            StatusCode::UNAUTHORIZED
+        );
+
+        // Allowed localhost Origin + valid Bearer -> Ok
+        let mut h_ok = HeaderMap::new();
+        h_ok.insert(header::ORIGIN, "http://localhost:3000".parse().unwrap());
+        h_ok.insert(header::AUTHORIZATION, "Bearer topsecret".parse().unwrap());
+        assert!(validate_mcp_http_headers(&h_ok, &cfg).is_ok());
+
+        // Explicitly allowlisted origin + valid Bearer -> Ok
+        let mut h_allow = HeaderMap::new();
+        h_allow.insert(header::ORIGIN, "https://trusted.example".parse().unwrap());
+        h_allow.insert(header::AUTHORIZATION, "Bearer topsecret".parse().unwrap());
+        assert!(validate_mcp_http_headers(&h_allow, &cfg).is_ok());
     }
 }

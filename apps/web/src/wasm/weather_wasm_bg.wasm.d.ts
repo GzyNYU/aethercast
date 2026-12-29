@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const wasm_aurora_visibility_pct: (a: number, b: number) => [number, number];
+export const wasm_compute_sounding_indices: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number];
 export const wasm_cqr_interval_p10: (a: number, b: number, c: number, d: number, e: number) => number;
 export const wasm_cqr_interval_p90: (a: number, b: number, c: number, d: number, e: number) => number;
 export const wasm_dew_point_c: (a: number, b: number) => number;
@@ -13,9 +14,13 @@ export const wasm_lead_time_factor: (a: number, b: number, c: number) => number;
 export const wasm_mad_z_scores: (a: number, b: number, c: number) => [number, number];
 export const wasm_median: (a: number, b: number) => number;
 export const wasm_minutely15_peak_mm_h: (a: number, b: number) => number;
+export const wasm_moist_adiabat_dt_dlnp: (a: number, b: number) => number;
 export const wasm_moon_illumination_pct: (a: number) => number;
+export const wasm_multi_var_nowcast_deltas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number];
 export const wasm_nowcast_nudge_delta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
 export const wasm_quantile: (a: number, b: number, c: number) => number;
+export const wasm_rh_from_temp_dewpoint: (a: number, b: number) => number;
+export const wasm_sat_mixing_ratio_g_kg: (a: number, b: number) => number;
 export const wasm_stargazing_score: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const wasm_wbgt_c: (a: number, b: number, c: number, d: number) => number;
 export const wasm_weighted_huber: (a: number, b: number, c: number, d: number, e: number) => number;

@@ -151,3 +151,84 @@ pub fn wasm_minutely15_peak_mm_h(precip_mm: &[f64]) -> f64 {
         .fold(0.0_f64, f64::max)
         * 4.0
 }
+
+#[wasm_bindgen]
+pub fn wasm_sat_mixing_ratio_g_kg(temp_c: f64, pressure_hpa: f64) -> f64 {
+    weather_math::sat_mixing_ratio_g_kg(temp_c, pressure_hpa)
+}
+
+#[wasm_bindgen]
+pub fn wasm_moist_adiabat_dt_dlnp(temp_c: f64, pressure_hpa: f64) -> f64 {
+    weather_math::moist_adiabat_dt_dlnp(temp_c, pressure_hpa)
+}
+
+#[wasm_bindgen]
+pub fn wasm_rh_from_temp_dewpoint(temp_c: f64, dew_point_c: f64) -> f64 {
+    weather_math::rh_from_temp_dewpoint(temp_c, dew_point_c)
+}
+
+#[wasm_bindgen]
+pub fn wasm_compute_sounding_indices(
+    p_hpa: &[f64],
+    t_c: &[f64],
+    td_c: &[f64],
+    height_m: &[f64],
+    wind_ms: &[f64],
+    wind_dir_deg: &[f64],
+) -> Vec<f64> {
+    let idx = weather_math::compute_sounding_indices(p_hpa, t_c, td_c, height_m, wind_ms, wind_dir_deg);
+    vec![
+        idx.cape_j_kg,
+        idx.cin_j_kg,
+        idx.lfc_hpa.unwrap_or(f64::NAN),
+        idx.el_hpa.unwrap_or(f64::NAN),
+        idx.lifted_index,
+        idx.k_index,
+        idx.shear_0_1km_ms,
+        idx.shear_0_6km_ms,
+        idx.srh_0_3km_m2s2,
+    ]
+}
+
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn wasm_multi_var_nowcast_deltas(
+    obs_temp_c: f64,
+    pred_temp_c: f64,
+    obs_td_c: f64,
+    pred_td_c: f64,
+    obs_wind_ms: f64,
+    pred_wind_ms: f64,
+    obs_press_hpa: f64,
+    pred_press_hpa: f64,
+    obs_age_min: f64,
+    dist_km: f64,
+    station_elev_m: f64,
+    city_elev_m: f64,
+) -> Vec<f64> {
+    let opt = |v: f64| if v.is_finite() { Some(v) } else { None };
+    let Some((raw_t, app_t, conf, app_td, app_w, app_p)) = weather_math::multi_var_nowcast_deltas(
+        obs_temp_c,
+        pred_temp_c,
+        opt(obs_td_c),
+        pred_td_c,
+        opt(obs_wind_ms),
+        pred_wind_ms,
+        opt(obs_press_hpa),
+        pred_press_hpa,
+        obs_age_min,
+        dist_km,
+        opt(station_elev_m),
+        city_elev_m,
+    ) else {
+        return vec![];
+    };
+    vec![
+        raw_t,
+        app_t,
+        conf,
+        app_td.unwrap_or(f64::NAN),
+        app_w.unwrap_or(f64::NAN),
+        app_p.unwrap_or(f64::NAN),
+    ]
+}

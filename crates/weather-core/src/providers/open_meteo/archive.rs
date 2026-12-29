@@ -288,3 +288,85 @@ pub async fn fetch_lead_time_decay(
     Ok(compute_lead_time_curves(&hourly))
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct ArchiveDailyResp {
+    daily: Option<ArchiveDailyBody>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct ArchiveDailyBody {
+    time: Option<Vec<String>>,
+    temperature_2m_mean: Option<Vec<Option<f64>>>,
+}
+
+/// Compute 30-year ERA5 climate anomaly for today's seasonal window (±3 days across 1996–2025).
+/// Returns `None` gracefully on network timeout or insufficient samples.
+pub async fn fetch_climate_anomaly(
+    client: &Client,
+    lat: f64,
+    lon: f64,
+    current_mean_c: f64,
+) -> Option<crate::types::ClimateAnomaly> {
+    use chrono::Datelike;
+    let url = format!(
+        "https://archive-api.open-meteo.com/v1/archive?latitude={:.4}&longitude={:.4}&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_mean&timezone=UTC",
+        lat, lon
+    );
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(6), client.get(&url).send())
+        .await
+        .ok()?
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let parsed: ArchiveDailyResp = resp.json().await.ok()?;
+    let daily = parsed.daily?;
+    let times = daily.time?;
+    let temps = daily.temperature_2m_mean?;
+
+    let today_doy = chrono::Utc::now().ordinal() as i32;
+    let mut samples = Vec::with_capacity(210);
+    for (i, d_str) in times.iter().enumerate() {
+        let Some(Some(t)) = temps.get(i).copied() else { continue };
+        if !t.is_finite() {
+            continue;
+        }
+        let Ok(dt) = chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d") else {
+            continue;
+        };
+        let doy = dt.ordinal() as i32;
+        let diff = (doy - today_doy).abs();
+        let circular_diff = diff.min(365 - diff);
+        if circular_diff <= 3 {
+            samples.push(t);
+        }
+    }
+    if samples.len() < 30 {
+        return None;
+    }
+    let mean = samples.iter().sum::<f64>() / samples.len() as f64;
+    let below = samples.iter().filter(|&&v| v <= current_mean_c).count();
+    let percentile = ((below as f64 / samples.len() as f64) * 100.0).clamp(0.0, 100.0);
+    let delta = current_mean_c - mean;
+    let (label_en, label_zh) = if delta >= 4.0 {
+        ("Much Warmer vs 30y".to_string(), "较30年显著偏暖".to_string())
+    } else if delta >= 1.5 {
+        ("Warmer vs 30y".to_string(), "较30年偏暖".to_string())
+    } else if delta <= -4.0 {
+        ("Much Cooler vs 30y".to_string(), "较30年显著偏冷".to_string())
+    } else if delta <= -1.5 {
+        ("Cooler vs 30y".to_string(), "较30年偏冷".to_string())
+    } else {
+        ("Near 30y Normal".to_string(), "接近30年常年".to_string())
+    };
+
+    Some(crate::types::ClimateAnomaly {
+        normal_mean_c: (mean * 10.0).round() / 10.0,
+        delta_c: (delta * 10.0).round() / 10.0,
+        percentile: percentile.round(),
+        baseline_years: 30,
+        label_en,
+        label_zh,
+    })
+}
+

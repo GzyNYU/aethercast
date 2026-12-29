@@ -42,6 +42,11 @@ export const CockpitMetricsGrid: React.FC<CockpitMetricsGridProps> = ({
                 <div className="text-xs text-slate-400 mt-1">
                   {formatWindDir(cur.wind_dir_deg, lang)} ({Math.round(cur.wind_dir_deg)}°)
                 </div>
+                {cur.wind_p10_ms != null && cur.wind_p90_ms != null && (
+                  <div className="text-[10px] text-sky-300/85 tabular-nums mt-0.5">
+                    P10–90: {formatWind(cur.wind_p10_ms, unit)} ~ {formatWind(cur.wind_p90_ms, unit)}
+                  </div>
+                )}
               </div>
               <div className="relative w-16 h-16 rounded-full border border-slate-700/80 flex items-center justify-center">
                 <span className="absolute top-1 text-[9px] text-slate-500">N</span>

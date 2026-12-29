@@ -254,7 +254,67 @@ function renderBestWindows(d: Record<string, any>) {
   });
 }
 
+function renderCompareCities(d: Record<string, any>) {
+  const cities = Array.isArray(d.cities) ? d.cities : [];
+  const days = d.days ?? 5;
+  root.innerHTML = `<div class="card">
+    <div class="row">
+      <div>
+        <div class="title">Multi-City Weather Comparison</div>
+        <div class="sub">${cities.length} cities · ${days}-day fused outlook · Warmest: ${esc(d.warmest_city ?? '—')} · Driest: ${esc(d.driest_city ?? '—')}</div>
+      </div>
+      <span class="badge good">${cities.length} cities</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>City</th>
+          <th>Temp (P10–P90)</th>
+          <th>Feels</th>
+          <th>Rain</th>
+          <th>Wind</th>
+          <th>Consensus</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${cities
+          .map((c: any) => {
+            const cons = Math.round(c.consensus_score ?? 0);
+            const cls = cons >= 82 ? 'good' : cons >= 62 ? 'warn' : 'bad';
+            return `<tr>
+              <td><strong>${esc(c.name)}</strong><br/><span class="sub">${esc(c.condition ?? '')}</span></td>
+              <td><strong>${Number(c.temp_c ?? 0).toFixed(1)}°C</strong><br/><span class="sub">${Number(c.p10_c ?? 0).toFixed(0)}°~${Number(c.p90_c ?? 0).toFixed(0)}°</span></td>
+              <td>${Number(c.feels_like_c ?? 0).toFixed(1)}°C</td>
+              <td>${Math.round(c.precip_prob_pct ?? 0)}%</td>
+              <td>${Number(c.wind_speed_ms ?? 0).toFixed(1)} m/s</td>
+              <td><span class="badge ${cls}">${cons}%</span></td>
+            </tr>`;
+          })
+          .join('')}
+      </tbody>
+    </table>
+    <div class="strip">
+      ${cities
+        .slice(0, 5)
+        .map((c: any) => {
+          const d0 = (c.daily ?? []).slice(0, 3);
+          return `<div class="tile">
+            <div class="v">${esc(c.name)}</div>
+            ${d0
+              .map(
+                (day: any) =>
+                  `<div class="d">${esc((day.date ?? '').slice(5))}: ${Number(day.temp_max ?? 0).toFixed(0)}°/${Number(day.temp_min ?? 0).toFixed(0)}° · ${Math.round(day.precip_prob_max ?? 0)}%</div>`
+              )
+              .join('')}
+          </div>`;
+        })
+        .join('')}
+    </div>
+  </div>`;
+}
+
 function renderStructured(data: Record<string, any>) {
+  if (data.kind === 'compare_cities') return renderCompareCities(data);
   if (data.kind === 'best_window') return renderBestWindows(data);
   if (data.kind === 'route') return renderRoute(data);
   if (data.kind === 'backtest') return renderBacktest(data);

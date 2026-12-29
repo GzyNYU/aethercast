@@ -12,6 +12,7 @@ pub struct MqttConfig {
     pub url: String,
     pub discovery_prefix: String,
     pub interval_min: u64,
+    pub pws_topic: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,19 +143,72 @@ pub fn spawn_mqtt_publisher(engine: Arc<WeatherEngine>, cfg: MqttConfig) {
     }
 
     let (client, mut eventloop) = AsyncClient::new(opts, 64);
+    let pws_topic = cfg.pws_topic.clone().filter(|s| !s.trim().is_empty());
     tracing::info!(
-        "Home Assistant MQTT Auto-Discovery enabled ({}:{}, prefix={}, every {} min)",
+        "Home Assistant MQTT Auto-Discovery enabled ({}:{}, prefix={}, every {} min, pws_topic={:?})",
         target.host,
         target.port,
         cfg.discovery_prefix,
-        cfg.interval_min.max(5)
+        cfg.interval_min.max(5),
+        pws_topic
     );
 
+    if let Some(ref topic) = pws_topic {
+        let sub_client = client.clone();
+        let topic_clone = topic.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let _ = sub_client.subscribe(topic_clone, QoS::AtMostOnce).await;
+        });
+    }
+
+    let sub_engine = engine.clone();
     tokio::spawn(async move {
         loop {
-            if let Err(e) = eventloop.poll().await {
-                tracing::debug!("MQTT eventloop error: {e}");
-                tokio::time::sleep(Duration::from_secs(10)).await;
+            match eventloop.poll().await {
+                Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(pkt))) => {
+                    if let Ok(text) = std::str::from_utf8(&pkt.payload) {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(text) {
+                            let city_id = val["city_id"]
+                                .as_str()
+                                .map(str::to_string)
+                                .or_else(|| {
+                                    pkt.topic
+                                        .rsplit('/')
+                                        .next()
+                                        .filter(|s| !s.is_empty())
+                                        .map(str::to_string)
+                                });
+                            if let (Some(cid), Some(temp_c)) = (city_id, val["temp_c"].as_f64()) {
+                                let hum = val["humidity_pct"].as_f64();
+                                let obs = weather_core::types::PwsObservation {
+                                    city_id: cid,
+                                    station_name: val["station_name"]
+                                        .as_str()
+                                        .unwrap_or("MQTT")
+                                        .to_string(),
+                                    observed_at_utc: chrono::Utc::now().timestamp(),
+                                    temp_c,
+                                    dew_point_c: val["dew_point_c"]
+                                        .as_f64()
+                                        .or_else(|| hum.map(|rh| weather_core::physics::dew_point_c(temp_c, rh))),
+                                    humidity_pct: hum,
+                                    wind_speed_ms: val["wind_speed_ms"].as_f64(),
+                                    pressure_hpa: val["pressure_hpa"].as_f64(),
+                                    source: "mqtt".to_string(),
+                                };
+                                if let Err(e) = sub_engine.upsert_pws_observation(&obs) {
+                                    tracing::debug!("MQTT PWS store failed: {e}");
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::debug!("MQTT eventloop error: {e}");
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                }
             }
         }
     });

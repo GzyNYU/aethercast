@@ -5,6 +5,7 @@ import { isTauri } from './platform';
 import type {
   ActiveView,
   BacktestReport,
+  BestWindowReport,
   City,
   CustomAlertRule,
   FusedWeatherReport,
@@ -13,6 +14,7 @@ import type {
   ProviderConfigUpdate,
   ProviderTelemetry,
   RadarFrames,
+  RankedWeatherWindow,
   RouteWeatherReport,
   RouteWeatherRequest,
   SnapshotVerificationReport,
@@ -304,6 +306,111 @@ export const transport = {
       method: 'POST',
       body: JSON.stringify(req),
     });
+  },
+
+  async findBestWindows(
+    cityId: string,
+    activity = 'hiking',
+    hours = 3,
+    days = 5
+  ): Promise<BestWindowReport> {
+    if (isDemoMode()) {
+      const rep = await demoTransport.fetchCityWeather(cityId, false);
+      const dur = Math.max(1, Math.min(8, hours));
+      const scanHours = Math.min(rep.hourly.length, Math.max(dur, days * 24));
+      const slice = rep.hourly.slice(0, scanHours);
+      const fmtLocal = (ts: number) =>
+        new Intl.DateTimeFormat('en-US', {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: rep.city.timezone || 'UTC',
+        }).format(new Date(ts * 1000));
+
+      const candidates: Array<{ startIdx: number; win: RankedWeatherWindow }> = [];
+      for (let i = 0; i + dur <= slice.length; i++) {
+        const seg = slice.slice(i, i + dur);
+        const avgTemp = seg.reduce((s, p) => s + p.temp_c, 0) / dur;
+        const maxRain = Math.max(...seg.map((p) => p.precip_prob_pct));
+        const sumPrecip = seg.reduce((s, p) => s + p.precip_mm, 0);
+        const maxWind = Math.max(...seg.map((p) => p.wind_speed_ms));
+        const avgCloud = seg.reduce((s, p) => s + p.cloud_cover_pct, 0) / dur;
+        const avgCons = seg.reduce((s, p) => s + p.consensus_score, 0) / dur;
+
+        let score = 95;
+        if (activity === 'stargazing') {
+          score -= avgCloud * 0.65 + maxRain * 0.5 + Math.max(0, maxWind - 6) * 2.5;
+        } else if (activity === 'drone_flight') {
+          score -= maxWind * 6.5 + maxRain * 0.6;
+        } else if (activity === 'sailing') {
+          score -= Math.abs(maxWind - 7) * 5.0 + maxRain * 0.4;
+        } else if (activity === 'photography') {
+          score -= maxRain * 0.55 + Math.abs(avgCloud - 35) * 0.35;
+        } else {
+          const ideal = activity === 'running' || activity === 'cycling' ? 16 : 20;
+          score -= Math.abs(avgTemp - ideal) * 2.0 + maxRain * 0.6 + Math.max(0, maxWind - 7) * 3.0;
+        }
+        score += (avgCons - 75) * 0.25;
+        const clamped = Math.max(0, Math.min(100, Math.round(score)));
+        const first = seg[0];
+        const last = seg[seg.length - 1];
+        candidates.push({
+          startIdx: i,
+          win: {
+            rank: 0,
+            score: clamped,
+            start_utc: first.timestamp,
+            end_utc: last.timestamp + 3600,
+            start_local: fmtLocal(first.timestamp),
+            end_local: fmtLocal(last.timestamp + 3600),
+            avg_temp_c: Math.round(avgTemp * 10) / 10,
+            max_precip_prob_pct: Math.round(maxRain),
+            total_precip_mm: Math.round(sumPrecip * 10) / 10,
+            max_wind_ms: Math.round(maxWind * 10) / 10,
+            avg_cloud_pct: Math.round(avgCloud),
+            avg_consensus_pct: Math.round(avgCons),
+            reason_en: `${avgTemp.toFixed(1)}°C avg, ${Math.round(maxRain)}% max rain, ${maxWind.toFixed(1)} m/s wind, ${Math.round(avgCons)}% model consensus.`,
+            reason_zh: `均温 ${avgTemp.toFixed(1)}°C，最高降水概率 ${Math.round(maxRain)}%，最大风速 ${maxWind.toFixed(1)} m/s，共识度 ${Math.round(avgCons)}%。`,
+          },
+        });
+      }
+      candidates.sort((a, b) => b.win.score - a.win.score);
+      const picked: RankedWeatherWindow[] = [];
+      const used: number[] = [];
+      for (const c of candidates) {
+        if (used.some((idx) => Math.abs(idx - c.startIdx) < dur)) continue;
+        used.push(c.startIdx);
+        picked.push({ ...c.win, rank: picked.length + 1 });
+        if (picked.length >= 3) break;
+      }
+      return {
+        city_id: rep.city.id,
+        city_name: rep.city.name,
+        activity,
+        duration_hours: dur,
+        days_scanned: days,
+        generated_at_utc: Math.floor(Date.now() / 1000),
+        windows: picked,
+      };
+    }
+    if (isDesktopRuntime()) {
+      return invoke<BestWindowReport>('find_best_weather_windows', {
+        cityId,
+        activity,
+        hours,
+        days,
+      });
+    }
+    const qs = new URLSearchParams({
+      activity,
+      hours: String(hours),
+      days: String(days),
+    });
+    return httpJson<BestWindowReport>(
+      `/api/window/${encodeURIComponent(cityId)}?${qs.toString()}`
+    );
   },
 
   async getTelemetry(): Promise<ProviderTelemetry[]> {

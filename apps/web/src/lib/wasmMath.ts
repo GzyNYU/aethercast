@@ -1,5 +1,6 @@
 import initWasm, {
   wasm_aurora_visibility_pct,
+  wasm_compute_sounding_indices,
   wasm_cqr_interval_p10,
   wasm_cqr_interval_p90,
   wasm_dew_point_c,
@@ -11,9 +12,13 @@ import initWasm, {
   wasm_mad_z_scores,
   wasm_median,
   wasm_minutely15_peak_mm_h,
+  wasm_moist_adiabat_dt_dlnp,
   wasm_moon_illumination_pct,
+  wasm_multi_var_nowcast_deltas,
   wasm_nowcast_nudge_delta,
   wasm_quantile,
+  wasm_rh_from_temp_dewpoint,
+  wasm_sat_mixing_ratio_g_kg,
   wasm_stargazing_score,
   wasm_wbgt_c,
   wasm_weighted_huber,
@@ -358,4 +363,267 @@ export function minutely15PeakMmH(precipMm: number[]): number {
   if (!precipMm.length) return 0;
   if (wasmReady) return wasm_minutely15_peak_mm_h(new Float64Array(precipMm));
   return Math.max(0, ...precipMm.filter((v) => Number.isFinite(v) && v >= 0)) * 4;
+}
+
+export function satMixingRatioGKg(tempC: number, pressureHpa: number): number {
+  if (wasmReady) return wasm_sat_mixing_ratio_g_kg(tempC, pressureHpa);
+  if (!Number.isFinite(tempC) || !Number.isFinite(pressureHpa) || pressureHpa <= 50) return 0;
+  const es = 6.112 * Math.exp((17.67 * tempC) / (tempC + 243.5));
+  return Math.max(0, Math.min(120, (621.97 * es) / Math.max(1, pressureHpa - es)));
+}
+
+export function moistAdiabatDtDlnp(tempC: number, pressureHpa: number): number {
+  if (wasmReady) return wasm_moist_adiabat_dt_dlnp(tempC, pressureHpa);
+  const tk = Math.max(150, tempC + 273.15);
+  const p = Math.max(50, Math.min(1100, pressureHpa));
+  const rd = 287.05;
+  const rv = 461.5;
+  const cp = 1004.0;
+  const lv = 2.501e6;
+  const ws = Math.max(0, satMixingRatioGKg(tempC, p) / 1000);
+  const num = (rd * tk / cp) * (1 + (lv * ws) / (rd * tk));
+  const den = 1 + (lv * lv * ws) / (cp * rv * tk * tk);
+  return Math.max(15, Math.min(90, num / den));
+}
+
+export function rhFromTempDewpoint(tempC: number, dewPointVal: number): number {
+  if (wasmReady) return wasm_rh_from_temp_dewpoint(tempC, dewPointVal);
+  if (!Number.isFinite(tempC) || !Number.isFinite(dewPointVal)) return 50;
+  const td = Math.min(tempC, dewPointVal);
+  const rh = 100 * Math.exp((17.625 * td) / (243.04 + td) - (17.625 * tempC) / (243.04 + tempC));
+  return Math.max(5, Math.min(100, rh));
+}
+
+export interface MultiVarNowcastDeltas {
+  rawTempDeltaC: number;
+  appliedTempDeltaC: number;
+  confidence: number;
+  appliedTdDeltaC: number | null;
+  appliedWindDeltaMs: number | null;
+  appliedPressureDeltaHpa: number | null;
+}
+
+export function multiVarNowcastDeltas(
+  obsTempC: number,
+  predTempC: number,
+  obsTdC: number | null,
+  predTdC: number,
+  obsWindMs: number | null,
+  predWindMs: number,
+  obsPressHpa: number | null,
+  predPressHpa: number,
+  obsAgeMin: number,
+  distKm: number,
+  stationElevM: number | null,
+  cityElevM: number
+): MultiVarNowcastDeltas | null {
+  if (wasmReady) {
+    const out = wasm_multi_var_nowcast_deltas(
+      obsTempC,
+      predTempC,
+      obsTdC ?? Number.NaN,
+      predTdC,
+      obsWindMs ?? Number.NaN,
+      predWindMs,
+      obsPressHpa ?? Number.NaN,
+      predPressHpa,
+      obsAgeMin,
+      distKm,
+      stationElevM ?? Number.NaN,
+      cityElevM
+    );
+    if (out.length < 6) return null;
+    return {
+      rawTempDeltaC: out[0],
+      appliedTempDeltaC: out[1],
+      confidence: out[2],
+      appliedTdDeltaC: Number.isFinite(out[3]) ? out[3] : null,
+      appliedWindDeltaMs: Number.isFinite(out[4]) ? out[4] : null,
+      appliedPressureDeltaHpa: Number.isFinite(out[5]) ? out[5] : null,
+    };
+  }
+  if (
+    !Number.isFinite(obsTempC) ||
+    !Number.isFinite(predTempC) ||
+    distKm > 45 ||
+    obsAgeMin < -15 ||
+    obsAgeMin > 95
+  ) {
+    return null;
+  }
+  const elevDiff = stationElevM !== null && Number.isFinite(stationElevM) ? cityElevM - stationElevM : 0;
+  const adjT = Math.abs(elevDiff) > 100 && Math.abs(elevDiff) < 4000 ? obsTempC - 0.0065 * elevDiff : obsTempC;
+  const rawT = adjT - predTempC;
+  const distConf = Math.max(0.15, Math.min(1, 1 - Math.max(0, distKm) / 50));
+  const ageConf = Math.max(0.25, Math.min(1, 1 - Math.max(0, obsAgeMin) / 110));
+  const conf = Math.max(0.15, Math.min(0.92, distConf * ageConf));
+  const appliedT = Math.max(-6, Math.min(6, rawT)) * conf;
+  const appliedTd =
+    obsTdC !== null && Number.isFinite(obsTdC)
+      ? Math.max(-6, Math.min(6, obsTdC - 0.002 * elevDiff - predTdC)) * conf
+      : null;
+  const appliedW =
+    obsWindMs !== null && Number.isFinite(obsWindMs) && obsWindMs >= 0 && obsWindMs <= 120
+      ? Math.max(-8, Math.min(8, obsWindMs - predWindMs)) * conf * 0.75
+      : null;
+  const appliedP =
+    obsPressHpa !== null && Number.isFinite(obsPressHpa) && obsPressHpa >= 870 && obsPressHpa <= 1085
+      ? Math.max(-12, Math.min(12, obsPressHpa - predPressHpa)) * conf * 0.85
+      : null;
+  return {
+    rawTempDeltaC: rawT,
+    appliedTempDeltaC: appliedT,
+    confidence: conf,
+    appliedTdDeltaC: appliedTd,
+    appliedWindDeltaMs: appliedW,
+    appliedPressureDeltaHpa: appliedP,
+  };
+}
+
+export interface SoundingIndicesJS {
+  cape_j_kg: number;
+  cin_j_kg: number;
+  lfc_hpa: number | null;
+  el_hpa: number | null;
+  lifted_index: number;
+  k_index: number;
+  shear_0_1km_ms: number;
+  shear_0_6km_ms: number;
+  srh_0_3km_m2s2: number;
+}
+
+export function computeSoundingIndices(
+  pHpa: number[],
+  tC: number[],
+  tdC: number[],
+  heightM: number[],
+  windMs: number[],
+  windDirDeg: number[]
+): SoundingIndicesJS {
+  if (wasmReady && pHpa.length >= 2) {
+    const out = wasm_compute_sounding_indices(
+      new Float64Array(pHpa),
+      new Float64Array(tC),
+      new Float64Array(tdC),
+      new Float64Array(heightM),
+      new Float64Array(windMs),
+      new Float64Array(windDirDeg)
+    );
+    if (out.length >= 9) {
+      return {
+        cape_j_kg: out[0],
+        cin_j_kg: out[1],
+        lfc_hpa: Number.isFinite(out[2]) ? out[2] : null,
+        el_hpa: Number.isFinite(out[3]) ? out[3] : null,
+        lifted_index: out[4],
+        k_index: out[5],
+        shear_0_1km_ms: out[6],
+        shear_0_6km_ms: out[7],
+        srh_0_3km_m2s2: out[8],
+      };
+    }
+  }
+  const n = Math.min(pHpa.length, tC.length, tdC.length, heightM.length, windMs.length, windDirDeg.length);
+  if (n < 2) {
+    return {
+      cape_j_kg: 0,
+      cin_j_kg: 0,
+      lfc_hpa: null,
+      el_hpa: null,
+      lifted_index: 0,
+      k_index: 0,
+      shear_0_1km_ms: 0,
+      shear_0_6km_ms: 0,
+      srh_0_3km_m2s2: 0,
+    };
+  }
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => pHpa[b] - pHpa[a]);
+  const ps = order.map((i) => pHpa[i]);
+  const ts = order.map((i) => tC[i]);
+  const tds = order.map((i) => Math.min(tdC[i], tC[i]));
+  const hs = order.map((i) => heightM[i]);
+  const us = order.map((i) => -windMs[i] * Math.sin((windDirDeg[i] * Math.PI) / 180));
+  const vs = order.map((i) => -windMs[i] * Math.cos((windDirDeg[i] * Math.PI) / 180));
+  const interpP = (ys: number[], tp: number) => {
+    for (let i = 0; i < ps.length - 1; i++) {
+      if ((ps[i] >= tp && tp >= ps[i + 1]) || (ps[i + 1] >= tp && tp >= ps[i])) {
+        const d = ps[i + 1] - ps[i];
+        return Math.abs(d) < 1e-9 ? ys[i] : ys[i] + ((tp - ps[i]) / d) * (ys[i + 1] - ys[i]);
+      }
+    }
+    return null;
+  };
+  const pSfc = ps[0];
+  const tSfc = ts[0];
+  const tdSfc = tds[0];
+  const pTop = Math.max(150, ps[n - 1]);
+  const lclH = lclCloudBaseM(tSfc, tdSfc);
+  const pLcl = pSfc * Math.pow(Math.max(0.2, (tSfc - 0.0098 * lclH + 273.15) / (tSfc + 273.15)), 3.496);
+  let pCur = pSfc;
+  let tPar = tSfc;
+  let cape = 0;
+  let cin = 0;
+  let lfc: number | null = null;
+  let el: number | null = null;
+  let prevB = 0;
+  let tPar500 = tSfc;
+  while (pCur - 10 >= pTop) {
+    const pNext = pCur - 10;
+    const pMid = 0.5 * (pCur + pNext);
+    const dlnp = Math.log(pNext / pCur);
+    const tNext =
+      pMid > pLcl
+        ? (tPar + 273.15) * Math.pow(pNext / pCur, 0.2857) - 273.15
+        : tPar + dlnp * moistAdiabatDtDlnp(tPar + 0.5 * dlnp * moistAdiabatDtDlnp(tPar, pCur), pMid);
+    if (pCur >= 500 && pNext <= 500) {
+      tPar500 = tPar + ((500 - pCur) / (pNext - pCur)) * (tNext - tPar);
+    }
+    const tEnv = interpP(ts, pMid);
+    if (tEnv !== null) {
+      const diff = 0.5 * (tPar + tNext) - tEnv;
+      const e = 287.05 * diff * Math.log(pCur / pNext);
+      if (diff > 0) {
+        cape += e;
+        if (lfc === null && pMid <= pLcl + 40) lfc = Math.round(pMid);
+      } else if (pMid > 400 && lfc === null) {
+        cin += e;
+      }
+      if (prevB > 0 && diff <= 0 && lfc !== null) el = Math.round(pMid);
+      prevB = diff;
+    }
+    pCur = pNext;
+    tPar = tNext;
+  }
+  const t500 = interpP(ts, 500) ?? ts[n - 1];
+  const t850 = interpP(ts, 850) ?? tSfc;
+  const td850 = interpP(tds, 850) ?? tdSfc;
+  const t700 = interpP(ts, 700) ?? t850 - 8;
+  const td700 = interpP(tds, 700) ?? td850 - 10;
+  const hSfc = hs[0];
+  const hAgl = hs.map((h) => Math.max(0, h - hSfc));
+  const uvAt = (th: number): [number, number] => {
+    if (th <= hAgl[0]) return [us[0], vs[0]];
+    if (th >= hAgl[n - 1]) return [us[n - 1], vs[n - 1]];
+    for (let i = 0; i < n - 1; i++) {
+      if (hAgl[i] <= th && th <= hAgl[i + 1]) {
+        const f = (th - hAgl[i]) / Math.max(1e-6, hAgl[i + 1] - hAgl[i]);
+        return [us[i] + f * (us[i + 1] - us[i]), vs[i] + f * (vs[i + 1] - vs[i])];
+      }
+    }
+    return [us[0], vs[0]];
+  };
+  const [u0, v0] = uvAt(0);
+  const [u1, v1] = uvAt(1000);
+  const [u6, v6] = uvAt(6000);
+  return {
+    cape_j_kg: Math.round(Math.max(0, cape)),
+    cin_j_kg: Math.round(Math.min(0, cin)),
+    lfc_hpa: lfc,
+    el_hpa: el,
+    lifted_index: Math.round((t500 - tPar500) * 10) / 10,
+    k_index: Math.round((t850 - t500 + td850 - (t700 - td700)) * 10) / 10,
+    shear_0_1km_ms: Math.round(Math.hypot(u1 - u0, v1 - v0) * 10) / 10,
+    shear_0_6km_ms: Math.round(Math.hypot(u6 - u0, v6 - v0) * 10) / 10,
+    srh_0_3km_m2s2: 0,
+  };
 }

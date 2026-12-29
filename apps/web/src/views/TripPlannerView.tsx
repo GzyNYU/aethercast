@@ -19,6 +19,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { BestWindowsCard } from '../components/trip/BestWindowsCard';
 import { PackingAndRisksGrid } from '../components/trip/PackingAndRisksGrid';
 import { TripHeroCard } from '../components/trip/TripHeroCard';
 import { ACTIVITIES, TIME_WINDOWS, formatDatePill, scorePalette, type ActivityId, type TimeWindowId } from '../components/trip/tripPlannerConfig';
@@ -314,6 +315,7 @@ export const TripPlannerView: React.FC = () => {
         <RouteWeatherPanel />
       ) : (
         <>
+      <BestWindowsCard cityId={plan?.city.id || selectedCityId} unit={unit} lang={lang} />
       {/* Interactive Control Panel */}
       <div className="glass-panel rounded-2xl p-4 sm:p-5 space-y-4 border border-sky-500/20">
         {/* Row 1: Destination Picker (Saved Cities + Inline Global Ad-Hoc Search) */}

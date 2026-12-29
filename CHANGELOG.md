@@ -2,6 +2,24 @@
 
 All notable changes to **AetherCast** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Track A — Hardcore Meteorology Depth**
+  - **Shared Skew-T Thermodynamics & Severe Indices** (`weather-math` + `weather-wasm` 72 KB): Added `sat_vapor_pressure_hpa`, `sat_mixing_ratio_g_kg`, `rh_from_temp_dewpoint`, `moist_adiabat_dt_dlnp`, and `compute_sounding_indices` (`CAPE`, `CIN`, `LFC`, `EL`, `LI`, `K-Index`, `0–1 km` & `0–6 km` shear, `0–3 km SRH`). Rendered moist adiabats, saturation mixing ratio lines, CIN shading, LFC/EL markers in `SkewTSoundingSvg`, and an 8-cell `[data-testid="sounding-indices"]` readout in `ProWorkbenchView`.
+  - **Wind `P10–P90` Uncertainty Bands**: Added `wind_p10_ms` / `wind_p90_ms` to `FusedHourlyPoint` across Rust & Web engines and surfaced the range inside `CockpitMetricsGrid`.
+  - **30-Year ERA5 Climate Anomaly**: Added `fetch_climate_anomaly` (`archive-api.open-meteo.com/v1/archive`, `1996–2025`, `±3` day circular DOY window, 24h cache) and displayed `[data-testid="climate-anomaly-pill"]` in `CockpitView`.
+  - **Multi-Variable METAR Verification**: Extended `weather-cli/src/verify.rs` (split from `main.rs`, **`1,203 → 622` LOC**) to score Temp, Dew Point, Wind, and Pressure with backward-compatible JSON deserialization and multi-variable SVG summary footer.
+- **Track B — Differentiation & Daily Utility**
+  - **PWS `0 km` Microclimate Assimilation**: Added SQLite `pws_observations` persistence, `POST /api/pws/observe` (supporting both native metric JSON and Ecowitt/WU imperial fields), `GET /api/pws/{city_id}`, optional MQTT reverse subscribe (`AETHERCAST_MQTT_PWS_TOPIC`), `0 km` anchor precedence (`<= 60 min`) over airport METAR, and a teal `PWS 0 km Microclimate` badge in `MetarTruthCard`.
+  - **Zero-Frontend Subscription Feeds**: Added `GET /api/calendar/{city_id}.ics` (RFC 5545 7-day forecast feed) and `GET /api/alerts/{city_id}.xml` (Atom 1.0 severe/custom/divergence alert feed), with copyable URL pills in `TelemetrySettingsView`.
+  - **Best Outdoor Window Optimizer UI**: Added Tauri `find_best_weather_windows` command, `transport.findBestWindows` (with demo-mode client scoring fallback), and `BestWindowsCard` in `TripPlannerView` covering 8 activities, `2h/3h/4h/6h` durations, Top-3 ranked slots, and one-click `.ics` export.
+  - **`⌘K` Command Palette**: Upgraded `CitySearchModal` into a full keyboard-navigable (`↑`/`↓`/`Enter`/`Esc`) palette combining global city search with view navigation, theme/unit/language toggles, force refresh, shortcuts modal, and `/api/docs`.
+- **Track C — Architecture & AI Scale**
+  - **Production Server Hardening**: Extracted `crates/weather-server/src/{feeds,middleware}.rs`; added `/healthz` & `/readyz` probes, sliding-window per-IP rate limiting (`AETHERCAST_RATE_LIMIT_RPM`, default `120`), pure-Rust FIPS 180-4 / RFC 2104 `HMAC-SHA256` webhook signing (`X-AetherCast-Signature-256`, `AETHERCAST_WEBHOOK_SECRET`), and 3-attempt retry backoff.
+  - **7th MCP Tool `compare_cities_weather` & HTTP Security**: Registered `compare_cities_weather` (`2–5` cities, read-only annotations, `ui://aethercast/weather-card.html`), added `renderCompareCities` to `packages/aethercast-mcp-app`, and hardened `--http` mode with localhost/allowlist `Origin` validation (`403`) and optional `AETHERCAST_MCP_TOKEN` Bearer auth (`401`).
+  - **Rust↔TypeScript Schema Contract Tests**: Added `test_schema_contract_json_keys` & `test_pws_overrides_airport_metar` in `weather-core`, plus `apps/web/src/lib/__tests__/contract.test.ts`.
+
 ## [5.2.0] — 2026-12-28
 
 ### Added

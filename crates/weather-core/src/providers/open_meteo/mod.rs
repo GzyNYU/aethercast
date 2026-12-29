@@ -6,8 +6,8 @@ mod pro_nowcast;
 mod spatial;
 
 pub use archive::{
-    compute_lead_time_curves, fetch_archive_truth_temps, fetch_historical_dataset,
-    fetch_lead_time_decay, HistoricalDataset, HistoricalModelSeries,
+    compute_lead_time_curves, fetch_archive_truth_temps, fetch_climate_anomaly,
+    fetch_historical_dataset, fetch_lead_time_decay, HistoricalDataset, HistoricalModelSeries,
 };
 pub use aux_api::{fetch_air_quality, fetch_elevation, search_cities};
 pub use ensemble::{fetch_ecmwf_ensemble, parse_ecmwf_ensemble};

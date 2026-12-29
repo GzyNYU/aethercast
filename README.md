@@ -66,6 +66,12 @@ Updated automatically every Sunday via [`.github/workflows/benchmark.yml`](.gith
 
 ---
 
+## What's New on `main` (Post-v5.2)
+
+- **Hardcore Meteorology (`Track A`)** — Full Skew-T thermodynamics (moist adiabats, saturation mixing lines, CIN shading, LFC/EL markers, `CAPE/CIN/LI/K-Index/0–1 & 0–6 km shear/0–3 km SRH`) in shared Rust/WASM (`72 KB`), wind `P10–P90` uncertainty bands, 30-year ERA5 climate anomaly (`1996–2025`), and multi-variable METAR verification (`Temp/Td/Wind/Pressure`).
+- **PWS Microclimate, Feeds & Daily Utility (`Track B`)** — `0 km` Personal Weather Station assimilation (`POST /api/pws/observe` native/Ecowitt/WU + `AETHERCAST_MQTT_PWS_TOPIC`), RFC 5545 `.ics` calendar (`GET /api/calendar/{city_id}.ics`) & Atom 1.0 alert feeds (`GET /api/alerts/{city_id}.xml`), **Best Outdoor Window Optimizer** UI with one-click `.ics` export, and a keyboard-navigable **`⌘K` Command Palette**.
+- **Production Architecture & MCP Scale (`Track C`)** — `/healthz` & `/readyz` probes, per-IP rate limiting (`AETHERCAST_RATE_LIMIT_RPM`), pure-Rust `HMAC-SHA256` webhook signatures with retry backoff, 7th MCP tool **`compare_cities_weather`** + interactive comparison card + HTTP `Origin`/`Bearer` hardening, and Rust↔TS schema contract tests.
+
 ## What's New in v5.2
 
 - **Multi-Variable 0–6h METAR Assimilation** — Extends real-time airport observation nudging to **dew point** (lapse-adjusted + Magnus RH recalculation, `Td <= T`), **wind speed**, and **altimeter pressure** with exponential decay and compact `Td` / `Wind` / `P` badges in `MetarTruthCard`.

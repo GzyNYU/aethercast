@@ -79,6 +79,8 @@ export interface FusedHourlyPoint {
   humidity_pct: number;
   pressure_hpa: number;
   wind_speed_ms: number;
+  wind_p10_ms?: number;
+  wind_p90_ms?: number;
   wind_dir_deg: number;
   wind_dir_consensus: number;
   precip_mm: number;
@@ -255,6 +257,39 @@ export interface SpaceWeatherSnapshot {
   observed_at: string;
 }
 
+export interface SoundingIndices {
+  cape_j_kg: number;
+  cin_j_kg: number;
+  lfc_hpa: number | null;
+  el_hpa: number | null;
+  lifted_index: number;
+  k_index: number;
+  shear_0_1km_ms: number;
+  shear_0_6km_ms: number;
+  srh_0_3km_m2s2: number;
+}
+
+export interface ClimateAnomaly {
+  normal_mean_c: number;
+  delta_c: number;
+  percentile: number;
+  baseline_years: number;
+  label_en: string;
+  label_zh: string;
+}
+
+export interface PwsObservation {
+  city_id: string;
+  station_name: string;
+  observed_at_utc: number;
+  temp_c: number;
+  dew_point_c?: number | null;
+  humidity_pct?: number | null;
+  wind_speed_ms?: number | null;
+  pressure_hpa?: number | null;
+  source: string;
+}
+
 export interface ProAtmosphereReport {
   city_id: string;
   city_name: string;
@@ -277,6 +312,7 @@ export interface ProAtmosphereReport {
   sounding: SoundingLevel[];
   marine: MarineSnapshot | null;
   space_weather?: SpaceWeatherSnapshot | null;
+  sounding_indices?: SoundingIndices | null;
 }
 
 export interface NowcastAssimilationMeta {
@@ -346,6 +382,7 @@ export interface FusedWeatherReport {
   nowcast_assimilation?: NowcastAssimilationMeta | null;
   ensemble?: EnsembleSnapshot | null;
   precip_nowcast?: PrecipNowcastSummary | null;
+  climate_anomaly?: ClimateAnomaly | null;
 }
 
 export interface ProviderTelemetry {
@@ -670,6 +707,33 @@ export interface RouteWeatherReport {
   verdict_zh: string;
   geometry: [number, number][];
   waypoints: RouteWaypointWeather[];
+}
+
+export interface RankedWeatherWindow {
+  rank: number;
+  score: number;
+  start_utc: number;
+  end_utc: number;
+  start_local: string;
+  end_local: string;
+  avg_temp_c: number;
+  max_precip_prob_pct: number;
+  total_precip_mm: number;
+  max_wind_ms: number;
+  avg_cloud_pct: number;
+  avg_consensus_pct: number;
+  reason_en: string;
+  reason_zh: string;
+}
+
+export interface BestWindowReport {
+  city_id: string;
+  city_name: string;
+  activity: string;
+  duration_hours: number;
+  days_scanned: number;
+  generated_at_utc: number;
+  windows: RankedWeatherWindow[];
 }
 
 export type UnitSystem = 'metric' | 'imperial' | 'scientific';

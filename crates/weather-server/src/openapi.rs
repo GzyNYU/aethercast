@@ -33,6 +33,20 @@ pub fn openapi_spec() -> Value {
                     "responses": { "200": { "description": "Server status and version" } }
                 }
             },
+            "/healthz": {
+                "get": {
+                    "tags": ["System"],
+                    "summary": "Kubernetes/Docker liveness probe",
+                    "responses": { "200": { "description": "Process alive" } }
+                }
+            },
+            "/readyz": {
+                "get": {
+                    "tags": ["System"],
+                    "summary": "Kubernetes/Docker readiness probe (SQLite check)",
+                    "responses": { "200": { "description": "Ready to serve" }, "503": { "description": "Storage unavailable" } }
+                }
+            },
             "/api/openapi.json": {
                 "get": {
                     "tags": ["System"],
@@ -215,6 +229,38 @@ pub fn openapi_spec() -> Value {
                     "summary": "Verify archived forecast snapshots against realized weather",
                     "parameters": [{ "name": "city_id", "in": "path", "required": true, "schema": { "type": "string" } }],
                     "responses": { "200": { "description": "SnapshotVerificationReport JSON" } }
+                }
+            },
+            "/api/pws/observe": {
+                "post": {
+                    "tags": ["Integrations"],
+                    "summary": "Ingest local PWS microclimate reading (native metric or Ecowitt/WU imperial)",
+                    "security": [{ "bearerAuth": [] }],
+                    "responses": { "200": { "description": "Normalized observation stored" }, "400": { "description": "Invalid payload" } }
+                }
+            },
+            "/api/pws/{city_id}": {
+                "get": {
+                    "tags": ["Integrations"],
+                    "summary": "Fetch latest local PWS observation for a city",
+                    "parameters": [{ "name": "city_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "Latest PwsObservation or null" } }
+                }
+            },
+            "/api/calendar/{city_id}": {
+                "get": {
+                    "tags": ["Integrations"],
+                    "summary": "7-day RFC 5545 iCalendar (.ics) forecast subscription feed",
+                    "parameters": [{ "name": "city_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "text/calendar RFC 5545 feed" } }
+                }
+            },
+            "/api/alerts/{city_id}": {
+                "get": {
+                    "tags": ["Alerts"],
+                    "summary": "Atom 1.0 (.xml) feed of official, custom, and model divergence alerts",
+                    "parameters": [{ "name": "city_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                    "responses": { "200": { "description": "application/atom+xml feed" } }
                 }
             },
             "/api/ha/weather/{city_id}": {

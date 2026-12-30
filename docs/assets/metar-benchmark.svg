@@ -4,49 +4,49 @@
     <stop offset="100%" stop-color="#111a2e"/>
   </linearGradient>
 </defs>
-<rect width="820" height="416" rx="18" fill="url(#bg)" stroke="#1e293b" stroke-width="1.5"/><text x="30" y="42" fill="#f8fafc" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="18" font-weight="700">Live Out-of-Sample Airport METAR Benchmark</text><text x="30" y="64" fill="#94a3b8" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5">Updated 2026-12-30 06:34 UTC · 179 scored pairs · 205 pending targets · Lower MAE is better</text><rect x="576" y="26" width="46" height="22" rx="11" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
+<rect width="820" height="416" rx="18" fill="url(#bg)" stroke="#1e293b" stroke-width="1.5"/><text x="30" y="42" fill="#f8fafc" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="18" font-weight="700">Live Out-of-Sample Airport METAR Benchmark</text><text x="30" y="64" fill="#94a3b8" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5">Updated 2026-12-30 19:36 UTC · 231 scored pairs · 201 pending targets · Lower MAE is better</text><rect x="576" y="26" width="46" height="22" rx="11" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
 <text x="599" y="41" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5" font-weight="600">+6h</text><rect x="630" y="26" width="46" height="22" rx="11" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
 <text x="653" y="41" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5" font-weight="600">+12h</text><rect x="684" y="26" width="46" height="22" rx="11" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
 <text x="707" y="41" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5" font-weight="600">+24h</text><rect x="738" y="26" width="46" height="22" rx="11" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
 <text x="761" y="41" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5" font-weight="600">+48h</text><line x1="30" y1="80" x2="790" y2="80" stroke="#1e293b" stroke-width="1"/><text x="34" y="116.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#1  Météo-France AROME (2km)</text>
 <rect x="275" y="106.0" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="106.0" width="155.0" height="12" rx="6" fill="#64748b"/>
-<text x="692" y="116.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">0.81°C</text>
-<text x="786" y="116.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=32</text><text x="34" y="143.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#2  UK Met Office</text>
+<rect x="275" y="106.0" width="196.0" height="12" rx="6" fill="#64748b"/>
+<text x="692" y="116.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">0.99°C</text>
+<text x="786" y="116.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=42</text><text x="34" y="143.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#2  UK Met Office</text>
 <rect x="275" y="133.5" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="133.5" width="176.4" height="12" rx="6" fill="#64748b"/>
-<text x="692" y="143.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">0.92°C</text>
-<text x="786" y="143.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=34</text><text x="34" y="171.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#3  ECMWF AIFS (AI)</text>
+<rect x="275" y="133.5" width="197.5" height="12" rx="6" fill="#64748b"/>
+<text x="692" y="143.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">0.99°C</text>
+<text x="786" y="143.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=44</text><text x="34" y="171.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#3  ECMWF AIFS (AI)</text>
 <rect x="275" y="161.0" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="161.0" width="250.2" height="12" rx="6" fill="#a855f7"/>
-<text x="692" y="171.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.30°C</text>
-<text x="786" y="171.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><rect x="24" y="182.5" width="772" height="24" rx="6" fill="#10b981" fill-opacity="0.10" stroke="#10b981" stroke-opacity="0.28"/><text x="34" y="198.5" fill="#6ee7b7" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="700">#4  AetherCast Fused (Assimilated)</text>
+<rect x="275" y="161.0" width="264.1" height="12" rx="6" fill="#a855f7"/>
+<text x="692" y="171.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.33°C</text>
+<text x="786" y="171.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=231</text><rect x="24" y="182.5" width="772" height="24" rx="6" fill="#10b981" fill-opacity="0.10" stroke="#10b981" stroke-opacity="0.28"/><text x="34" y="198.5" fill="#6ee7b7" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="700">#4  AetherCast Fused (Assimilated)</text>
 <rect x="275" y="188.5" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="188.5" width="277.5" height="12" rx="6" fill="#10b981"/>
-<text x="692" y="198.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.44°C</text>
-<text x="786" y="198.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><text x="34" y="226.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#5  AetherCast Fused (Pre-Assim)</text>
+<rect x="275" y="188.5" width="283.8" height="12" rx="6" fill="#10b981"/>
+<text x="692" y="198.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.43°C</text>
+<text x="786" y="198.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=231</text><text x="34" y="226.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#5  AetherCast Fused (Pre-Assim)</text>
 <rect x="275" y="216.0" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="216.0" width="280.8" height="12" rx="6" fill="#34d399"/>
-<text x="692" y="226.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.46°C</text>
-<text x="786" y="226.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><text x="34" y="253.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#6  NOAA GFS</text>
+<rect x="275" y="216.0" width="286.7" height="12" rx="6" fill="#34d399"/>
+<text x="692" y="226.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.44°C</text>
+<text x="786" y="226.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=231</text><text x="34" y="253.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#6  NOAA GFS</text>
 <rect x="275" y="243.5" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="243.5" width="287.4" height="12" rx="6" fill="#f59e0b"/>
-<text x="692" y="253.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.49°C</text>
-<text x="786" y="253.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><text x="34" y="281.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#7  DWD ICON</text>
+<rect x="275" y="243.5" width="298.0" height="12" rx="6" fill="#f59e0b"/>
+<text x="692" y="253.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.50°C</text>
+<text x="786" y="253.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=231</text><text x="34" y="281.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#7  DWD ICON</text>
 <rect x="275" y="271.0" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="271.0" width="305.5" height="12" rx="6" fill="#60a5fa"/>
-<text x="692" y="281.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.59°C</text>
-<text x="786" y="281.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><text x="34" y="308.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#8  NOAA HRRR (3km)</text>
+<rect x="275" y="271.0" width="312.5" height="12" rx="6" fill="#60a5fa"/>
+<text x="692" y="281.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.57°C</text>
+<text x="786" y="281.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=231</text><text x="34" y="308.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#8  JMA GSM/MSM</text>
 <rect x="275" y="298.5" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="298.5" width="307.0" height="12" rx="6" fill="#64748b"/>
-<text x="692" y="308.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.60°C</text>
-<text x="786" y="308.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=32</text><text x="34" y="336.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#9  JMA GSM/MSM</text>
+<rect x="275" y="298.5" width="322.9" height="12" rx="6" fill="#64748b"/>
+<text x="692" y="308.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.62°C</text>
+<text x="786" y="308.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=231</text><text x="34" y="336.0" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#9  NOAA HRRR (3km)</text>
 <rect x="275" y="326.0" width="405" height="12" rx="6" fill="#1e293b"/>
-<rect x="275" y="326.0" width="315.9" height="12" rx="6" fill="#64748b"/>
-<text x="692" y="336.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.64°C</text>
-<text x="786" y="336.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><text x="34" y="363.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#10  MET Norway</text>
+<rect x="275" y="326.0" width="345.5" height="12" rx="6" fill="#64748b"/>
+<text x="692" y="336.0" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.74°C</text>
+<text x="786" y="336.0" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=40</text><text x="34" y="363.5" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500">#10  MET Norway</text>
 <rect x="275" y="353.5" width="405" height="12" rx="6" fill="#1e293b"/>
 <rect x="275" y="353.5" width="361.6" height="12" rx="6" fill="#64748b"/>
-<text x="692" y="363.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.88°C</text>
-<text x="786" y="363.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=179</text><text x="30" y="384" fill="#6ee7b7" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">Multi-var tracking active (Td / Wind / Pressure)</text>
+<text x="692" y="363.5" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,monospace" font-size="11.5" font-weight="600">1.82°C</text>
+<text x="786" y="363.5" text-anchor="end" fill="#64748b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">n=230</text><text x="30" y="384" fill="#6ee7b7" font-family="ui-monospace,SFMono-Regular,monospace" font-size="10.5">Multi-var MAE: Td 1.18°C · Wind 1.77 m/s · P 16.2 hPa</text>
 <text x="30" y="402" fill="#475569" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10">Source: Automated 6h cadence via .github/workflows/verify-metar.yml · Real airport METAR sensors (zero ERA5 dependency)</text></svg>

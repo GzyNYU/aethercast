@@ -64,7 +64,7 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 Strictly out-of-sample verification against **real physical airport METAR thermometers** (zero ERA5 dependency), automatically updated by `.github/workflows/verify-metar.yml`.
 
-**Updated:** 2026-12-29 20:50 UTC · **Scored Forecast Pairs:** 179 · **Queued Pending:** 157
+**Updated:** 2026-12-30 06:34 UTC · **Scored Forecast Pairs:** 179 · **Queued Pending:** 205
 
 | Model / Strategy | +6h MAE (°C) | +12h MAE (°C) | +24h MAE (°C) | +48h MAE (°C) | Samples |
 | :--- | :---: | :---: | :---: | :---: | :---: |

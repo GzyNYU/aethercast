@@ -1,6 +1,6 @@
 {
-  "updated_at_utc": 1798577440,
-  "pending_count": 157,
+  "updated_at_utc": 1798612488,
+  "pending_count": 205,
   "total_scored_pairs": 179,
   "buckets": [
     {
@@ -475,7 +475,7 @@
       "model_id": "open_meteo_icon",
       "lead_hours": 24,
       "abs_err_sum": 72.8,
-      "bias_sum": -30.599999999999994,
+      "bias_sum": -30.59999999999999,
       "count": 44,
       "td_abs_err_sum": 0.0,
       "td_count": 0,

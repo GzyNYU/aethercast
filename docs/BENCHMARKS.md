@@ -64,25 +64,25 @@ Automatically produced by `aethercast benchmark` (`.github/workflows/benchmark.y
 
 Strictly out-of-sample verification against **real physical airport METAR thermometers** (zero ERA5 dependency), automatically updated by `.github/workflows/verify-metar.yml`.
 
-**Updated:** 2026-12-30 19:36 UTC · **Scored Forecast Pairs:** 231 · **Queued Pending:** 201
+**Updated:** 2026-12-31 06:27 UTC · **Scored Forecast Pairs:** 275 · **Queued Pending:** 204
 
 | Model / Strategy | +6h MAE (°C) | +12h MAE (°C) | +24h MAE (°C) | +48h MAE (°C) | Samples |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Météo-France AROME (2km) | 0.66 | 1.04 | 1.29 | 1.30 | 42 |
-| UK Met Office | 0.86 | 1.13 | 1.06 | 0.75 | 44 |
-| ECMWF AIFS (AI) | 1.18 | 1.14 | 1.63 | 1.76 | 231 |
-| **AetherCast Fused (Assimilated)** | 1.17 | 1.45 | 1.55 | 1.87 | 231 |
-| AetherCast Fused (Pre-Assim) | 1.21 | 1.45 | 1.55 | 1.87 | 231 |
-| NOAA GFS | 1.25 | 1.56 | 1.59 | 1.85 | 231 |
-| DWD ICON | 1.29 | 1.61 | 1.68 | 2.07 | 231 |
-| JMA GSM/MSM | 1.19 | 1.74 | 1.80 | 2.17 | 231 |
-| NOAA HRRR (3km) | 1.76 | 1.74 | 1.70 | — | 40 |
-| MET Norway | 1.64 | 1.78 | 1.91 | 2.31 | 230 |
-| ECMWF IFS | 1.71 | 1.88 | 2.08 | 2.31 | 231 |
-| CMC GEM | 2.15 | 2.25 | 2.66 | 3.14 | 231 |
+| Météo-France AROME (2km) | 0.63 | 1.04 | 1.34 | 1.30 | 46 |
+| UK Met Office | 0.93 | 1.13 | 1.19 | 0.78 | 52 |
+| ECMWF AIFS (AI) | 1.21 | 1.14 | 1.68 | 1.91 | 275 |
+| **AetherCast Fused (Assimilated)** | 1.22 | 1.45 | 1.61 | 1.85 | 275 |
+| AetherCast Fused (Pre-Assim) | 1.26 | 1.45 | 1.61 | 1.85 | 275 |
+| DWD ICON | 1.28 | 1.61 | 1.68 | 1.87 | 275 |
+| NOAA GFS | 1.33 | 1.56 | 1.65 | 1.92 | 275 |
+| JMA GSM/MSM | 1.29 | 1.74 | 1.93 | 2.37 | 275 |
+| MET Norway | 1.69 | 1.78 | 1.91 | 2.15 | 273 |
+| NOAA HRRR (3km) | 1.86 | 1.74 | 2.01 | — | 44 |
+| ECMWF IFS | 1.74 | 1.88 | 2.12 | 2.24 | 275 |
+| CMC GEM | 2.20 | 2.25 | 2.60 | 3.00 | 275 |
 
 ### Multi-Variable METAR Verification (AetherCast Fused)
 
 | Temp MAE | Dew Point MAE | Wind Speed MAE | Pressure MAE |
 | :---: | :---: | :---: | :---: |
-| 1.43°C | 1.18°C (n=19) | 1.77 m/s (n=20) | 16.18 hPa (n=20) |
+| 1.48°C | 1.25°C (n=30) | 1.60 m/s (n=31) | 15.66 hPa (n=31) |
